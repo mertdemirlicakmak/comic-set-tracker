@@ -1,10 +1,16 @@
 # Setlist — Product & Technical Spec
 
 **Working name:** Setlist (rename later)
-**Version:** 0.6 draft
+**Version:** 0.7
 **Author:** Mert
-**Status:** Pre-implementation — open questions resolved, ready to start
+**Status:** Milestone 0 (skeleton) built — see `STATE.md`
 
+> **Changes from 0.6:** Contract decisions made while implementing milestone 0,
+> promoted out of `STATE.md` per §11: civil dates ride the wire as
+> `"YYYY-MM-DD"` strings validated calendar-exactly in-schema (§4.1); response
+> embedding shapes and 1-based positions pinned (§6.6 new); `CreateBit` takes
+> the initial body and creates version 1 (§6.2). No direction changes.
+>
 > **Changes from 0.5:** Consistency pass before implementation; no direction
 > changes. `Setlist` gains the `version` column §6.4 was already checking
 > against. `Show` gains optional `setlist_id` — the log flow's prefill (§7.2)
@@ -156,7 +162,11 @@ be the same thing, they collapse in one operation instead of forty edits.
   `LogShowRequest` names a different setlist — plans changed in the parking
   lot — the override is saved back.
 - `date` is a civil date (`YYYY-MM-DD`), not a timestamp. Shows happen at
-  night; a UTC timestamp would file a 23:30 gig under tomorrow.
+  night; a UTC timestamp would file a 23:30 gig under tomorrow. On the wire it
+  is a `string` (not `google.type.Date` — no googleapis dep, and the flat
+  string sorts naturally over the JSON transport), validated calendar-exactly
+  in-schema via protovalidate, so `2026-02-30` fails as `invalid_argument`
+  rather than at the Postgres `DATE` column.
 - `audience_size_bucket` ∈ `under_20` | `20_50` | `50_100` | `100_250` |
   `over_250`
 - Buckets, not a number. You will not count the room, and a fabricated precise
@@ -374,6 +384,8 @@ Three notes on the surface above:
 - **`DiffBitVersions` returns a server-computed line diff.** The frontend
   renders the hunks it is given. A diff is a pure function — unit-testable on
   the server, a rendering behavior everywhere else.
+- **`CreateBit` takes the initial `body` and creates `BitVersion` 1**, so
+  §3.1's create-with-body flow is one RPC, not two.
 
 ### 6.3 What is *not* Connect
 
@@ -422,6 +434,9 @@ attributing a performance to the wrong version.
 
 Semantics, pinned down:
 
+- **`LogEntry.outcome` rejects `cut` in-schema** — cut is derived, never sent
+  (§4.2), and the proto enforces it.
+
 - **`entries` lists performed bits only**, in setlist order. Setlist members
   absent from `entries` are recorded as `cut` — derived server-side, never
   sent. In the UI this falls out of §7.2: an untapped row submits as cut.
@@ -433,6 +448,19 @@ Semantics, pinned down:
   `failed_precondition`; a retry with the same `idempotency_key` is, of
   course, idempotent. Correcting a mis-tap is v1.5's relog-replaces flow
   (§5), not a v1 edit surface.
+
+### 6.6 Response shapes
+
+Pinned during milestone 0 so the frontend stays a renderer (§4.3):
+
+- `GetBitResponse` embeds the current `BitVersion`, not just its id.
+- `SetlistItem` embeds its `Bit`, server-populated.
+- `Setlist` carries server-computed `estimated_duration_sec` on the wire.
+- `LogShowResponse` returns the show plus **all** `Performance` rows,
+  derived cuts included — the client sees exactly what was recorded.
+- Positions are 1-based everywhere. `Setlist.version` starts at 1.
+- `idempotency_key` is schema-required (`min_len 1`) only on `LogShow`,
+  matching §6.1's enforcement scope; elsewhere it may be empty.
 
 ---
 

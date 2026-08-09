@@ -1,0 +1,32 @@
+# buf v2 codegen configuration.
+# Docs: https://buf.build/docs/configuration/v2/buf-gen-yaml
+version: v2
+clean: true
+managed:
+  enabled: true
+  disable:
+    # protovalidate's Go types come from its published BSR Go SDK; don't
+    # rewrite its go_package into this repo's gen tree.
+    - module: buf.build/bufbuild/protovalidate
+      file_option: go_package_prefix
+  override:
+    - file_option: go_package_prefix
+      value: github.com/mertdemirlicakmak/comic-set-tracker/gen
+plugins:
+  # Go message types.
+  - remote: buf.build/protocolbuffers/go:v1.36.11
+    out: gen
+    opt:
+      - paths=source_relative
+  # Connect Go service handlers/clients.
+  - remote: buf.build/connectrpc/go:v1.20.0
+    out: gen
+    opt:
+      - paths=source_relative
+  # TypeScript messages + Connect-usable service schemas (protoc-gen-es v2).
+  # include_imports so buf/validate descriptors resolve in the web tree.
+  - remote: buf.build/bufbuild/es:v2.13.0
+    out: web/src/gen
+    include_imports: true
+    opt:
+      - target=ts

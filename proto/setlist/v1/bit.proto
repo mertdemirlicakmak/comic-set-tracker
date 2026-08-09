@@ -1,0 +1,345 @@
+// BitService and the Bit / BitVersion entities.
+
+syntax = "proto3";
+
+package setlist.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "setlist/v1/common.proto";
+import "setlist/v1/tag.proto";
+
+// BitService manages bits, their tag assignments, and their version history.
+service BitService {
+  // CreateBit creates a bit and its initial BitVersion (version 1) from the
+  // supplied body.
+  rpc CreateBit(CreateBitRequest) returns (CreateBitResponse);
+
+  // GetBit retrieves a bit and its current version.
+  rpc GetBit(GetBitRequest) returns (GetBitResponse);
+
+  // ListBits lists bits, filterable by status and tags. Archived bits are
+  // hidden unless include_archived is set.
+  rpc ListBits(ListBitsRequest) returns (ListBitsResponse);
+
+  // UpdateBit updates a bit's metadata and tags — never its body. Body
+  // changes go through CreateBitVersion.
+  rpc UpdateBit(UpdateBitRequest) returns (UpdateBitResponse);
+
+  // ArchiveBit soft-deletes a bit by stamping archived_at. Archived bits
+  // vanish from the library and the builder's picker but stay on setlists,
+  // flagged, still counting toward duration (spec §4.1).
+  rpc ArchiveBit(ArchiveBitRequest) returns (ArchiveBitResponse);
+
+  // CreateBitVersion records a body change as a new immutable version and
+  // points current_version_id at it.
+  rpc CreateBitVersion(CreateBitVersionRequest) returns (CreateBitVersionResponse);
+
+  // ListBitVersions lists a bit's versions, newest first.
+  rpc ListBitVersions(ListBitVersionsRequest) returns (ListBitVersionsResponse);
+
+  // DiffBitVersions returns a server-computed line diff between two versions
+  // of the same bit. The frontend renders the hunks it is given.
+  rpc DiffBitVersions(DiffBitVersionsRequest) returns (DiffBitVersionsResponse);
+
+  // ListBitPerformances lists the raw performance record for a bit — no
+  // scoring, just the rows. Defined now; implemented at v1.5 (spec §5).
+  rpc ListBitPerformances(ListBitPerformancesRequest) returns (ListBitPerformancesResponse);
+}
+
+// Bit is a reusable unit of material.
+message Bit {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  string title = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // One-line "what is this actually about". Stable across rewrites — if the
+  // premise changes, it is a different bit. Library row subtitle and the
+  // beat-sheet line.
+  optional string premise = 3 [(buf.validate.field).string.max_len = 500];
+
+  int32 estimated_duration_sec = 4 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 7200
+  ];
+
+  // A statement about the material, orthogonal to archival (spec §4.1).
+  BitStatus status = 5 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  // Points at the live BitVersion.
+  string current_version_id = 6 [(buf.validate.field).string.uuid = true];
+
+  // Complete tag set, server-populated.
+  repeated Tag tags = 7 [(buf.validate.field).repeated.max_items = 50];
+
+  google.protobuf.Timestamp created_at = 8;
+
+  // Set when the bit is archived (soft delete). Unset if not archived.
+  google.protobuf.Timestamp archived_at = 9;
+}
+
+// BitVersion is an immutable snapshot of a bit's body. Editing a body
+// creates a new version; existing versions never change.
+message BitVersion {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  string bit_id = 2 [(buf.validate.field).string.uuid = true];
+
+  // 1-based, incremented per bit.
+  int32 version_number = 3 [(buf.validate.field).int32.gte = 1];
+
+  string body = 4 [(buf.validate.field).string.max_len = 20000];
+
+  // Optional note recorded with the edit ("tightened the ending").
+  optional string note = 5 [(buf.validate.field).string.max_len = 1000];
+
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message CreateBitRequest {
+  string title = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  optional string premise = 2 [(buf.validate.field).string.max_len = 500];
+
+  // Initial body; becomes BitVersion 1.
+  string body = 3 [(buf.validate.field).string.max_len = 20000];
+
+  int32 estimated_duration_sec = 4 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 7200
+  ];
+
+  // Complete tag set, replace semantics. Tags must already exist — the API
+  // never conjures tags from strings (spec §6.2).
+  repeated string tag_ids = 5 [
+    (buf.validate.field).repeated.max_items = 50,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.uuid = true
+  ];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 6 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateBitResponse {
+  Bit bit = 1;
+}
+
+message GetBitRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetBitResponse {
+  Bit bit = 1;
+
+  // The version current_version_id points at, so the detail screen needs no
+  // second round trip for the body.
+  BitVersion current_version = 2;
+}
+
+message ListBitsRequest {
+  // Maximum number of bits to return. Defaults to 50 when zero.
+  int32 page_size = 1 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200
+  ];
+
+  string page_token = 2 [(buf.validate.field).string.max_len = 4096];
+
+  // Filter by status. UNSPECIFIED returns all statuses.
+  BitStatus status = 3 [(buf.validate.field).enum.defined_only = true];
+
+  // Filter to bits carrying all of the given tags. Empty means no tag filter.
+  repeated string tag_ids = 4 [
+    (buf.validate.field).repeated.max_items = 50,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.uuid = true
+  ];
+
+  // Archived bits are hidden from the library by default (spec §4.1).
+  bool include_archived = 5;
+}
+
+message ListBitsResponse {
+  repeated Bit bits = 1 [(buf.validate.field).repeated.max_items = 200];
+
+  // Empty when there are no more pages.
+  string next_page_token = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+message UpdateBitRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  optional string title = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // Empty string clears the premise.
+  optional string premise = 3 [(buf.validate.field).string.max_len = 500];
+
+  optional int32 estimated_duration_sec = 4 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 7200
+  ];
+
+  // Unset leaves the status unchanged.
+  optional BitStatus status = 5 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  // Complete tag set, replace semantics — always send the full list; an
+  // empty list clears all tags (spec §6.2).
+  repeated string tag_ids = 6 [
+    (buf.validate.field).repeated.max_items = 50,
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.string.uuid = true
+  ];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 7 [(buf.validate.field).string.max_len = 64];
+}
+
+message UpdateBitResponse {
+  Bit bit = 1;
+}
+
+message ArchiveBitRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message ArchiveBitResponse {
+  Bit bit = 1;
+}
+
+message CreateBitVersionRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  string body = 2 [(buf.validate.field).string.max_len = 20000];
+
+  optional string note = 3 [(buf.validate.field).string.max_len = 1000];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 4 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateBitVersionResponse {
+  BitVersion bit_version = 1;
+}
+
+message ListBitVersionsRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Maximum number of versions to return. Defaults to 50 when zero.
+  int32 page_size = 2 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200
+  ];
+
+  string page_token = 3 [(buf.validate.field).string.max_len = 4096];
+}
+
+message ListBitVersionsResponse {
+  // Newest first.
+  repeated BitVersion bit_versions = 1 [(buf.validate.field).repeated.max_items = 200];
+
+  // Empty when there are no more pages.
+  string next_page_token = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+message DiffBitVersionsRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Both versions must belong to bit_id; invalid_argument otherwise.
+  string from_version_id = 2 [(buf.validate.field).string.uuid = true];
+
+  string to_version_id = 3 [(buf.validate.field).string.uuid = true];
+}
+
+message DiffBitVersionsResponse {
+  // Server-computed line diff, in document order. Empty when the bodies are
+  // identical.
+  repeated DiffHunk hunks = 1;
+}
+
+// DiffHunk is one contiguous region of change in a line diff.
+message DiffHunk {
+  // 1-based first line of the hunk in the from-version body.
+  int32 from_start_line = 1 [(buf.validate.field).int32.gte = 1];
+
+  // 1-based first line of the hunk in the to-version body.
+  int32 to_start_line = 2 [(buf.validate.field).int32.gte = 1];
+
+  repeated DiffLine lines = 3;
+}
+
+// DiffLine is a single line within a diff hunk.
+message DiffLine {
+  DiffLineType type = 1 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  // Line content without the trailing newline.
+  string text = 2 [(buf.validate.field).string.max_len = 20000];
+}
+
+message ListBitPerformancesRequest {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Maximum number of performances to return. Defaults to 50 when zero.
+  int32 page_size = 2 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200
+  ];
+
+  string page_token = 3 [(buf.validate.field).string.max_len = 4096];
+}
+
+message ListBitPerformancesResponse {
+  // Newest show first.
+  repeated Performance performances = 1 [(buf.validate.field).repeated.max_items = 200];
+
+  // Empty when there are no more pages.
+  string next_page_token = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+// BitStatus describes where the material stands. Orthogonal to archival:
+// retired bits stay visible; archived bits are hidden (spec §4.1).
+enum BitStatus {
+  BIT_STATUS_UNSPECIFIED = 0;
+
+  BIT_STATUS_DRAFT = 1;
+
+  BIT_STATUS_ACTIVE = 2;
+
+  // No longer in rotation. A statement about the material, not a deletion.
+  BIT_STATUS_RETIRED = 3;
+}
+
+// DiffLineType classifies a line in a diff hunk.
+enum DiffLineType {
+  DIFF_LINE_TYPE_UNSPECIFIED = 0;
+
+  // Unchanged line present in both versions.
+  DIFF_LINE_TYPE_CONTEXT = 1;
+
+  // Line added in the to-version.
+  DIFF_LINE_TYPE_ADDED = 2;
+
+  // Line removed from the from-version.
+  DIFF_LINE_TYPE_REMOVED = 3;
+}

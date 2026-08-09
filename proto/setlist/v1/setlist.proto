@@ -1,0 +1,228 @@
+// SetlistService and the Setlist / SetlistItem entities.
+
+syntax = "proto3";
+
+package setlist.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "setlist/v1/bit.proto";
+
+// SetlistService manages setlists. Membership and ordering changes go
+// through ReorderSetlist as a full-collection replace; UpdateSetlist touches
+// only name, target, and the template flag (spec §6.2).
+service SetlistService {
+  // CreateSetlist creates an empty setlist. Add bits via ReorderSetlist.
+  rpc CreateSetlist(CreateSetlistRequest) returns (CreateSetlistResponse);
+
+  // GetSetlist retrieves a setlist with its items and their bits.
+  rpc GetSetlist(GetSetlistRequest) returns (GetSetlistResponse);
+
+  // ListSetlists lists setlists. Items may be omitted from list rows.
+  rpc ListSetlists(ListSetlistsRequest) returns (ListSetlistsResponse);
+
+  // UpdateSetlist updates name, target duration, and the template flag —
+  // never items.
+  rpc UpdateSetlist(UpdateSetlistRequest) returns (UpdateSetlistResponse);
+
+  // DeleteSetlist deletes a setlist and its items. Bits are untouched.
+  rpc DeleteSetlist(DeleteSetlistRequest) returns (DeleteSetlistResponse);
+
+  // ReorderSetlist replaces the complete ordered item collection — adding
+  // and removing a bit are the same operation as reordering (spec §6.4).
+  // Returns failed_precondition when expected_version does not match the
+  // setlist's current version.
+  rpc ReorderSetlist(ReorderSetlistRequest) returns (ReorderSetlistResponse);
+
+  // DuplicateSetlist creates a copy of a setlist and its items.
+  rpc DuplicateSetlist(DuplicateSetlistRequest) returns (DuplicateSetlistResponse);
+}
+
+// Setlist is an ordered collection of bits with a target duration.
+message Setlist {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  string name = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // Zero means no target.
+  int32 target_duration_sec = 3 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 21600
+  ];
+
+  // Starts at 1 on create and increments on every mutation. ReorderSetlist
+  // checks expected_version against it (spec §6.4).
+  int32 version = 4 [(buf.validate.field).int32.gte = 1];
+
+  // Templates are excluded from the log flow's prefill and grouped
+  // separately in the setlist list. No other behavior attaches (spec §4.1).
+  bool is_template = 5;
+
+  // Ordered by position ascending.
+  repeated SetlistItem items = 6 [(buf.validate.field).repeated.max_items = 200];
+
+  // Server-computed sum of member bits' estimates (spec §4.3). The frontend
+  // renders sums; it never produces them.
+  int32 estimated_duration_sec = 7 [(buf.validate.field).int32.gte = 0];
+
+  google.protobuf.Timestamp created_at = 8;
+}
+
+// SetlistItem is one bit's membership in one setlist.
+message SetlistItem {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  string setlist_id = 2 [(buf.validate.field).string.uuid = true];
+
+  string bit_id = 3 [(buf.validate.field).string.uuid = true];
+
+  // 1-based position within the setlist.
+  int32 position = 4 [(buf.validate.field).int32.gte = 1];
+
+  // Per-slot note ("slow down", "only if the crowd is warm").
+  optional string note = 5 [(buf.validate.field).string.max_len = 1000];
+
+  // The referenced bit, server-populated so the builder needs no extra
+  // fetches. Archived bits stay on setlists and still count toward duration;
+  // the builder flags them via bit.archived_at (spec §4.1).
+  Bit bit = 6;
+}
+
+message CreateSetlistRequest {
+  string name = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // Zero means no target.
+  int32 target_duration_sec = 2 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 21600
+  ];
+
+  bool is_template = 3;
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 4 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateSetlistResponse {
+  Setlist setlist = 1;
+}
+
+message GetSetlistRequest {
+  string setlist_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message GetSetlistResponse {
+  Setlist setlist = 1;
+}
+
+message ListSetlistsRequest {
+  // Maximum number of setlists to return. Defaults to 50 when zero.
+  int32 page_size = 1 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200
+  ];
+
+  string page_token = 2 [(buf.validate.field).string.max_len = 4096];
+
+  // Filter by the template flag. Unset returns both.
+  optional bool is_template = 3;
+}
+
+message ListSetlistsResponse {
+  repeated Setlist setlists = 1 [(buf.validate.field).repeated.max_items = 200];
+
+  // Empty when there are no more pages.
+  string next_page_token = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+message UpdateSetlistRequest {
+  string setlist_id = 1 [(buf.validate.field).string.uuid = true];
+
+  optional string name = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // Zero means no target.
+  optional int32 target_duration_sec = 3 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 21600
+  ];
+
+  optional bool is_template = 4;
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 5 [(buf.validate.field).string.max_len = 64];
+}
+
+message UpdateSetlistResponse {
+  Setlist setlist = 1;
+}
+
+message DeleteSetlistRequest {
+  string setlist_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message DeleteSetlistResponse {}
+
+message ReorderSetlistRequest {
+  string setlist_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // The complete ordered collection — replace semantics. Position is the
+  // list index; items absent from the list are removed. A bit appears at
+  // most once per setlist (spec §4.1).
+  repeated ReorderSetlistItem items = 2 [
+    (buf.validate.field).repeated.max_items = 200,
+    (buf.validate.field).cel = {
+      id: "reorder_items_unique_bit_ids"
+      message: "a bit may appear at most once per setlist"
+      expression: "this.map(i, i.bit_id).unique()"
+    }
+  ];
+
+  // The setlist version the client last saw. Mismatch returns
+  // failed_precondition (spec §6.4).
+  int32 expected_version = 3 [(buf.validate.field).int32.gte = 1];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 4 [(buf.validate.field).string.max_len = 64];
+}
+
+// ReorderSetlistItem is one entry in a ReorderSetlist replace list.
+message ReorderSetlistItem {
+  string bit_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Per-slot note. Unset drops any existing note for the slot — the list is
+  // a full replace.
+  optional string note = 2 [(buf.validate.field).string.max_len = 1000];
+}
+
+message ReorderSetlistResponse {
+  Setlist setlist = 1;
+}
+
+message DuplicateSetlistRequest {
+  string setlist_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Name for the copy. Unset lets the server derive one.
+  optional string name = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 200
+  ];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message DuplicateSetlistResponse {
+  Setlist setlist = 1;
+}

@@ -1,0 +1,35 @@
+// Test-only service (spec §9). Not part of the product API: registered on
+// the mux only when APP_ENV=test, and excluded from buf breaking checks.
+
+syntax = "proto3";
+
+package setlist.test.v1;
+
+import "buf/validate/validate.proto";
+
+// TestService provides seed and reset hooks for the E2E/API test repo.
+service TestService {
+  // Seed loads a named fixture and returns the IDs it created.
+  rpc Seed(SeedRequest) returns (SeedResponse);
+
+  // Reset truncates all tables and re-runs migrations.
+  rpc Reset(ResetRequest) returns (ResetResponse);
+}
+
+message SeedRequest {
+  // Name of the fixture to load.
+  string fixture = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 100
+  ];
+}
+
+message SeedResponse {
+  // Created entity IDs keyed by fixture-defined handle,
+  // e.g. "bit_opener" -> UUID.
+  map<string, string> created_ids = 1;
+}
+
+message ResetRequest {}
+
+message ResetResponse {}

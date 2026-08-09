@@ -1,0 +1,129 @@
+// TagService and the Tag entity.
+//
+// Tags are freeform with autocomplete, stored as a first-class entity so
+// rename and merge stay possible (spec §4.1). Bit↔tag assignment has no RPCs
+// of its own: CreateBit/UpdateBit take the complete tag_ids list.
+
+syntax = "proto3";
+
+package setlist.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// TagService manages the freeform tag vocabulary.
+service TagService {
+  // ListTags lists tags, optionally filtered by a name prefix for
+  // autocomplete.
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse);
+
+  // CreateTag creates a tag. Names are unique case-folded; returns
+  // already_exists on collision.
+  rpc CreateTag(CreateTagRequest) returns (CreateTagResponse);
+
+  // RenameTag changes a tag's name. Returns already_exists if the new name
+  // collides (case-folded) with another tag.
+  rpc RenameTag(RenameTagRequest) returns (RenameTagResponse);
+
+  // MergeTags reassigns every bit tagged with the source tag to the target
+  // tag, then deletes the source tag.
+  rpc MergeTags(MergeTagsRequest) returns (MergeTagsResponse);
+
+  // DeleteTag deletes a tag. Returns failed_precondition if any bit still
+  // uses it.
+  rpc DeleteTag(DeleteTagRequest) returns (DeleteTagResponse);
+}
+
+// Tag is a freeform label attached to bits.
+message Tag {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Unique, case-folded.
+  string name = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 100
+  ];
+
+  google.protobuf.Timestamp created_at = 3;
+}
+
+message ListTagsRequest {
+  // Maximum number of tags to return. Defaults to 50 when zero.
+  int32 page_size = 1 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 200
+  ];
+
+  string page_token = 2 [(buf.validate.field).string.max_len = 4096];
+
+  // Case-folded name prefix for autocomplete. Empty returns all tags.
+  string query = 3 [(buf.validate.field).string.max_len = 100];
+}
+
+message ListTagsResponse {
+  repeated Tag tags = 1 [(buf.validate.field).repeated.max_items = 200];
+
+  // Empty when there are no more pages.
+  string next_page_token = 2 [(buf.validate.field).string.max_len = 4096];
+}
+
+message CreateTagRequest {
+  string name = 1 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 100
+  ];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message CreateTagResponse {
+  Tag tag = 1;
+}
+
+message RenameTagRequest {
+  string tag_id = 1 [(buf.validate.field).string.uuid = true];
+
+  string name = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 100
+  ];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message RenameTagResponse {
+  Tag tag = 1;
+}
+
+message MergeTagsRequest {
+  option (buf.validate.message).cel = {
+    id: "merge_tags_distinct"
+    message: "source and target must be different tags"
+    expression: "this.source_tag_id != this.target_tag_id"
+  };
+
+  // The tag to merge away. Deleted on success.
+  string source_tag_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // The tag that survives.
+  string target_tag_id = 2 [(buf.validate.field).string.uuid = true];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 3 [(buf.validate.field).string.max_len = 64];
+}
+
+message MergeTagsResponse {
+  // The surviving target tag.
+  Tag tag = 1;
+}
+
+message DeleteTagRequest {
+  string tag_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message DeleteTagResponse {}

@@ -1,0 +1,71 @@
+// Shared types used by more than one setlist.v1 service.
+
+syntax = "proto3";
+
+package setlist.v1;
+
+import "buf/validate/validate.proto";
+
+// ErrorDetail carries a machine-readable pointer to the request field that
+// caused an error. Attached to Connect errors (invalid_argument, not_found,
+// failed_precondition, already_exists) as error details.
+message ErrorDetail {
+  // Path of the offending field, e.g. "entries[2].bit_id".
+  string field = 1;
+
+  // Human-readable description of the violation.
+  string description = 2;
+}
+
+// Performance is one bit performed (or cut) at one show — the fact table.
+// Rows are created only by ShowService.LogShow. Cut rows are derived
+// server-side from the setlist, and bit_version_id is snapshotted
+// server-side at log time; clients never send either.
+message Performance {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+
+  string show_id = 2 [(buf.validate.field).string.uuid = true];
+
+  string bit_id = 3 [(buf.validate.field).string.uuid = true];
+
+  // The bit version that was current at log time. Snapshotted server-side.
+  string bit_version_id = 4 [(buf.validate.field).string.uuid = true];
+
+  // 1-based setlist position, cut rows included. Off-setlist bits take
+  // positions after the setlist's, in entry order.
+  int32 position = 5 [(buf.validate.field).int32.gte = 1];
+
+  Outcome outcome = 6 [
+    (buf.validate.field).enum.defined_only = true,
+    (buf.validate.field).enum.not_in = 0
+  ];
+
+  // Observed duration in seconds, if captured (capture arrives in v1.5).
+  optional int32 actual_duration_sec = 7 [
+    (buf.validate.field).int32.gte = 0,
+    (buf.validate.field).int32.lte = 7200
+  ];
+
+  optional string note = 8 [(buf.validate.field).string.max_len = 1000];
+}
+
+// Outcome is the fixed four-point scale (spec §4.2) plus CUT.
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+
+  // Better than expected.
+  OUTCOME_KILLED = 1;
+
+  // Did what it should.
+  OUTCOME_WORKED = 2;
+
+  // Landed weakly.
+  OUTCOME_SOFT = 3;
+
+  // Failed.
+  OUTCOME_DIED = 4;
+
+  // On the setlist, not performed. Derived server-side from the setlist;
+  // never sent by clients.
+  OUTCOME_CUT = 5;
+}

@@ -48,19 +48,21 @@ true. If item 4 grows into a real decision rather than a note, promote it into
 
 ## Commands
 
-Not yet wired — milestone 0 creates them. **Replace this section with the real
-commands as they land**, and do not invent one that hasn't been written.
-
-Expected shape:
+Wired in the `Makefile` — this list mirrors it; when a recipe changes, change
+this list in the same commit.
 
 ```
-make generate    # buf generate — regenerate Go server + TS client from protos
-make lint        # buf lint + buf format --diff + go vet + golangci-lint + eslint
-make breaking    # buf breaking against main
-make test        # go test ./... (testcontainers) + frontend tests
-make migrate     # goose up
-make up          # docker compose up
+make generate    # buf generate — regenerate Go (gen/) + TS (web/src/gen) from protos
+make lint        # buf lint + buf format --diff + go vet ./... + web typecheck + web eslint
+make breaking    # buf breaking against local main
+make test        # go test ./...   (no frontend tests yet)
+make migrate     # goose up against DATABASE_URL (CLI pinned to go.mod's goose version)
+make up          # docker compose up — db + api (embedded SPA) + Vite dev container
+make dev         # db only in compose; prints the commands to run api + web on the host
 ```
+
+The web eslint config exists for one job: enforcing the `data-testid`
+convention below. Do not grow it into a general style gate.
 
 ## Rules that are not negotiable
 

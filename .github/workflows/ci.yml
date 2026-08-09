@@ -1,0 +1,97 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+          version: 1.72.0
+
+      - name: Lint protos
+        run: buf lint
+
+      - name: Check proto formatting
+        run: buf format --diff --exit-code
+
+      - name: Regenerate code
+        run: buf generate
+
+      - name: Codegen drift check
+        # git add -N makes files buf generate created (not just modified)
+        # visible to git diff, so brand-new uncommitted output also fails.
+        run: |
+          git add -N gen web/src/gen
+          git diff --exit-code -- gen web/src/gen
+
+      - name: Breaking-change check against base branch
+        # Only meaningful on PRs (a push to main has no base to compare to).
+        # Guarded so the very first skeleton PR — whose base is docs-only and
+        # has no buf.yaml — is not failed by a check that cannot apply yet.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          if git cat-file -e "origin/$BASE_REF:buf.yaml" 2>/dev/null; then
+            buf breaking --against ".git#ref=origin/$BASE_REF"
+          else
+            echo "Base branch has no buf.yaml yet; skipping breaking check."
+          fi
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./...
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Build only — publishing images tagged by commit SHA to a registry is
+      # deferred until the test-repo milestone (spec section 9).
+      - name: Build image
+        run: docker build .

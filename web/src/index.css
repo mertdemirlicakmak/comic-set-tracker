@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+/*
+ * Setlist — milestone 0 shell.
+ *
+ * Palette: a comedy club at load-in. House lights off (warm near-black
+ * inks), one tungsten work light on (the amber accent). Green and red are
+ * reserved for probe states only — never decoration.
+ */
+@theme {
+  --color-ink-950: #110f13;
+  --color-ink-900: #18151c;
+  --color-ink-800: #221e29;
+  --color-ink-700: #322c3b;
+
+  --color-fog-400: #958da1;
+  --color-fog-200: #c9c4d2;
+  --color-fog-100: #eae7ee;
+
+  --color-tungsten-500: #c98a3d;
+  --color-tungsten-400: #e0a458;
+  --color-tungsten-300: #edbe83;
+
+  --color-ok-400: #7fbf8e;
+  --color-alarm-400: #d96a5b;
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial,
+    sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-ink-950);
+    color: var(--color-fog-100);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-tungsten-400);
+    outline-offset: 2px;
+  }
+}

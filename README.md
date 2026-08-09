@@ -1,0 +1,63 @@
+# Setlist
+
+A personal system of record for stand-up comedy material: bits, their versions
+and durations, setlists, and eventually a log of what was performed where. The
+full product and technical contract lives in [`setlist-spec.md`](setlist-spec.md)
+— read that (and `CLAUDE.md` for conventions) before changing anything. The API
+is defined in Protocol Buffers and served over Connect; the Go binary embeds
+and serves the React SPA.
+
+## Prerequisites
+
+- Go 1.26+
+- Node 22+ / npm 10+
+- [buf](https://buf.build) 1.72+
+- Docker with Compose
+
+## Make targets
+
+| Target | What it does |
+|---|---|
+| `make generate` | `buf generate` — regenerate Go (`gen/`) and TS (`web/src/gen`) from protos |
+| `make lint` | `buf lint`, `buf format --diff`, `go vet ./...`, frontend typecheck + eslint (`data-testid` rule) |
+| `make breaking` | `buf breaking` against local `main` |
+| `make test` | `go test ./...` |
+| `make migrate` | goose migrations against `DATABASE_URL` (defaults to the compose db) |
+| `make up` | full stack via docker compose |
+| `make dev` | just Postgres in compose, with instructions for running api/web on the host |
+
+Generated code is **committed**; CI fails on drift. Never hand-edit anything
+under `gen/` or `web/src/gen` — change the `.proto` and run `make generate`.
+
+## Running locally
+
+Full stack in containers:
+
+```sh
+make up
+# api:  http://localhost:8080   (AUTH_TOKEN=devtoken)
+# web:  http://localhost:5173   (Vite dev server)
+# db:   localhost:5433          (postgres/setlist:setlist, db "setlist")
+```
+
+The web container installs its own linux `node_modules` into a named volume
+(`npm ci` on startup), so the first `make up` takes a minute; host and
+container dependencies never mix.
+
+Day-to-day dev (db in Docker, api and web on the host):
+
+```sh
+make dev   # starts Postgres and prints the two commands to run
+```
+
+Health checks: `curl localhost:8080/healthz` (liveness, always 200) and
+`curl localhost:8080/readyz` (readiness, pings Postgres). Everything else
+requires `Authorization: Bearer $AUTH_TOKEN`.
+
+## CI
+
+`.github/workflows/ci.yml` runs on PRs and pushes to main: proto checks (lint,
+format, codegen drift, breaking-change detection against the PR base),
+backend (vet/build/test), frontend (typecheck/build), and a Docker image
+build. Image publishing by commit SHA is deferred until the test-repo
+milestone (spec section 9).

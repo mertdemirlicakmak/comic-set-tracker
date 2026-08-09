@@ -1,0 +1,19 @@
+# Go build artifacts
+/server
+/bin/
+*.test
+coverage.out
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# Local environment
+.env
+
+# OS / editor noise
+.DS_Store
+
+# NOTE: gen/ and web/src/gen are committed on purpose (CI codegen drift
+# check), and internal/webui/dist/index.html is a committed placeholder that
+# the Docker build overwrites. Do not ignore them.

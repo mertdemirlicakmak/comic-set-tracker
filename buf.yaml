@@ -1,0 +1,17 @@
+# buf v2 module configuration.
+# Docs: https://buf.build/docs/configuration/v2/buf-yaml
+version: v2
+modules:
+  - path: proto
+deps:
+  - buf.build/bufbuild/protovalidate
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE
+  # setlist.test.v1 is test-only tooling, not product API surface — exempt
+  # from breaking-change checks (spec §9).
+  ignore:
+    - proto/setlist/test
