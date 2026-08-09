@@ -1,0 +1,767 @@
+# Setlist — Product & Technical Spec
+
+**Working name:** Setlist (rename later)
+**Version:** 0.6 draft
+**Author:** Mert
+**Status:** Pre-implementation — open questions resolved, ready to start
+
+> **Changes from 0.5:** Consistency pass before implementation; no direction
+> changes. `Setlist` gains the `version` column §6.4 was already checking
+> against. `Show` gains optional `setlist_id` — the log flow's prefill (§7.2)
+> referenced a show→setlist link the model didn't have. Bit archival defined
+> as orthogonal to `status`. `LogShow` semantics pinned down: server derives
+> `cut`, one log per show in v1. Browser-side auth mechanics, the serving
+> model (the Go binary serves the SPA), and idempotency enforcement scope
+> stated. Backups added to risks. Export path in §4.5 corrected to match §6.3.
+>
+> **Changes from 0.4:** API is defined in Protocol Buffers and served over
+> Connect, not REST/OpenAPI. Matches the schema tooling used at work. `buf`
+> breaking-change detection replaces Schemathesis as the contract-testing
+> story. Real auth deferred to v1.5 to pay for the added scope. Rationale in
+> §8.0.
+>
+> **Changes from 0.3:** Backend API layer moved from hand-written OpenAPI to
+> generated. Superseded by 0.5.
+>
+> **Changes from 0.2:** All open questions resolved. `premise` added as an
+> optional field on Bit. Tags become a first-class entity (freeform, with
+> rename/merge). `audience_size_bucket` restored on Show. PDF export gains a
+> beat-sheet mode.
+>
+> **Changes from 0.1:** Backend is Go, not Python. v1 re-cut around the taping:
+> the library/builder half is the product, show logging is minimal, and the
+> analytics layer is deferred to v2 pending evidence that logging actually
+> happens. Added working-practice section.
+
+---
+
+## 1. Purpose
+
+A personal system of record for stand-up material: what bits exist, how they've
+evolved, how long they run, and which ones have been performed where.
+
+The near-term forcing function is the special taping. The question the app has
+to answer between now and then is **"do I have a real hour, and what is
+actually in it?"** — which requires bits to be reusable objects with durations
+rather than text in twenty separate documents.
+
+The longer-term question — "which material is proven?" — needs performance
+history, which needs a logging habit that may or may not survive. It is
+therefore built minimally in v1 and expanded only if the habit sticks (§5).
+
+Two things justify this over a notes app:
+
+1. **Reuse without drift.** A bit is edited once; every setlist referencing it
+   is current. No copy-paste divergence.
+2. **Bits and shows are separate entities.** This is what eventually makes
+   longitudinal questions answerable at all.
+
+### 1.1 Secondary purpose (explicit)
+
+This app is also the system under test for a separate E2E/API automation repo,
+and a vehicle for learning Go. Feature selection is deliberately biased toward
+things that are interesting to test — drag-and-drop, versioning with diffs,
+file download, time math, responsive layouts. This is a stated design
+constraint, not an accident.
+
+It is a constraint, not the goal. An app that isn't used stops changing, and a
+test suite that never faces a real change is worthless.
+
+---
+
+## 2. Non-goals
+
+- **Not a capture tool.** Apple Notes stays the inbox for 2am premises. Setlist
+  is the library and the record. If it tries to own capture it loses to Notes
+  on speed and gets abandoned.
+- **Not multi-user, not SaaS.** Single user, single tenant.
+- **Not a writing environment.** Plain text / light markdown.
+- **Not offline-first.** Online-only in v1 (accepted risk, §12).
+- **Not an analytics product** — at least not until §5's gate is passed.
+- **No audio/transcript ingestion.** Out of scope entirely.
+
+---
+
+## 3. Core user flows
+
+### 3.1 Manage a bit
+Create a bit with title, body, estimated duration, tags. Edit later; previous
+versions retained and viewable as a diff.
+
+### 3.2 Assemble a setlist
+Pick bits, order by drag-and-drop, see running total against a target
+("47 of 60 min"). Save as a named setlist. **This is the primary flow before
+the taping.**
+
+### 3.3 Take it on stage
+Export a setlist as a print-ready PDF — large type, minimal, one line per bit.
+Promoted into v1 because it is the point where the app touches an actual gig.
+
+### 3.4 Log a show (minimal)
+After a gig, on a phone: pick the setlist performed, tap an outcome per bit,
+submit. **Must complete in under 60 seconds.** In v1 this only records data —
+it does not yet drive any analysis. Whether it survives six weeks determines
+whether §5's v2 analytics get built at all.
+
+---
+
+## 4. Domain model
+
+### 4.1 Entities
+
+**Bit**
+- `id`, `title`, `premise` (nullable), `estimated_duration_sec`, `status`
+  (`draft` | `active` | `retired`), `created_at`, `archived_at`
+- Has many `BitVersion`; `current_version_id` points at the live one.
+- Has many `Tag` via `BitTag`.
+- **`premise` is optional and lives on Bit, not BitVersion.** It is the
+  one-line "what is this actually about" — stable across rewrites, which is
+  the point. If the premise changes, it is a different bit. Used as the
+  subtitle in library list rows and as the line in beat-sheet exports (§4.5).
+- **`archived_at` is orthogonal to `status`.** `ArchiveBit` stamps it; that
+  hides the bit from the library and the builder's picker. `retired` is a
+  statement about the material — no longer in rotation — and retired bits
+  stay visible. An archived bit already on a setlist stays there and still
+  counts toward its duration: silently dropping it would corrupt a saved set.
+  The builder flags it instead.
+
+**Tag**
+- `id`, `name` (unique, case-folded), `created_at`
+
+**BitTag**
+- `bit_id`, `tag_id` — composite PK
+
+Tags are **freeform with autocomplete**, not a controlled vocabulary. The
+taxonomy is not known up front and forcing one now would guess wrong. The
+separate table (rather than a string array on Bit) exists so that rename and
+merge are possible later — when "aile", "family", and "aile-ilişki" turn out to
+be the same thing, they collapse in one operation instead of forty edits.
+
+**BitVersion**
+- `id`, `bit_id`, `version_number`, `body`, `note`, `created_at`
+- Immutable once created. Editing a body creates a new version.
+
+**Venue**
+- `id`, `name`, `city`, `room_type` (`club` | `bar` | `theatre` | `open_mic` |
+  `corporate` | `other`), `notes`
+
+**Show**
+- `id`, `venue_id`, `setlist_id` (nullable), `date`, `show_type` (`lineup` |
+  `solo` | `open_mic` | `taping`), `slot_duration_sec`,
+  `audience_size_bucket` (nullable), `notes`
+- `setlist_id` is the planned setlist, attached at creation or any time
+  before logging. It is what makes the log flow's prefill (§7.2) possible,
+  and it preserves the plan even if logging never happens. Same argument as
+  `bit_version_id`: cheap to record now, impossible to reconstruct later. If
+  `LogShowRequest` names a different setlist — plans changed in the parking
+  lot — the override is saved back.
+- `date` is a civil date (`YYYY-MM-DD`), not a timestamp. Shows happen at
+  night; a UTC timestamp would file a 23:30 gig under tomorrow.
+- `audience_size_bucket` ∈ `under_20` | `20_50` | `50_100` | `100_250` |
+  `over_250`
+- Buckets, not a number. You will not count the room, and a fabricated precise
+  figure is worse than an honest range. Optional and never blocking — it is
+  recorded at show creation, not during the 60-second log flow.
+- Its value is as an interpretive filter later: a bit that dies in a 15-person
+  bar and kills in a 200-seat theatre has not been inconsistent, it has been
+  mis-roomed. Without this field that distinction is invisible.
+
+**Setlist**
+- `id`, `name`, `target_duration_sec`, `version`, `created_at`, `is_template`
+- Has many `SetlistItem`.
+- `version` increments on every mutation; it is the value `expected_version`
+  (§6.4) checks against. 0.5 relied on it without giving it a column.
+- `is_template` means exactly one thing: excluded from the log flow's prefill
+  (§7.2) and grouped separately in the setlist list. No other behavior
+  attaches to it.
+- A bit appears at most once per setlist — `invalid_argument` on duplicates.
+  A callback is a delivery technique, not a second row.
+
+**SetlistItem**
+- `id`, `setlist_id`, `bit_id`, `position`, `note`
+
+**Performance**
+- `id`, `show_id`, `bit_id`, `bit_version_id`, `position`, `outcome`,
+  `actual_duration_sec` (nullable), `note`
+- One row per bit performed at one show. The fact table.
+- `bit_version_id` is snapshotted server-side at log time. Cheap to record now,
+  impossible to reconstruct later — this is why logging stays in v1 even with
+  the analytics deferred.
+
+### 4.2 Outcome scale
+
+Fixed four-point scale, chosen for tap speed:
+
+| Value | Label |
+|---|---|
+| `killed` | Better than expected |
+| `worked` | Did what it should |
+| `soft` | Landed weakly |
+| `died` | Failed |
+
+Plus `cut` — on the setlist, not performed. Recorded as a `Performance` row so
+plan-vs-actual is preserved. Cut rows are derived server-side from the
+setlist (§6.5); the client never sends them.
+
+No numeric scale. Numeric scales invite deliberation; deliberation kills the
+60-second target.
+
+### 4.3 Runtime math (v1)
+
+- Setlist estimated duration = sum of member bits' estimates.
+- Show actual duration = sum of recorded actuals.
+- If actuals exist, **suggest** updating a bit's estimate toward the observed
+  mean. Never auto-apply.
+- All of this is computed server-side and returned on the wire. The frontend
+  renders sums; it never produces them. One implementation, one set of tests.
+
+### 4.4 Derived metrics — **deferred to v2, gated**
+
+Reliability scoring, staleness, untested-ness, version-delta ("did the rewrite
+help?").
+
+Deliberately not in v1. At 4–8 sets a month across wildly varying rooms, a
+single bit needs six months to a year to accumulate enough post-rewrite
+performances to say anything that isn't noise. Building a scoring engine before
+the data exists produces a table of anecdotes. Build it when there is a year of
+logs, not before.
+
+### 4.5 Export modes
+
+Export is the plain-HTTP endpoint `GET /export/setlist/{id}.pdf?mode=full|beats`
+(§6.3). Two modes:
+
+**`full`** — every bit's title, premise, and body. For rehearsal, review, and
+sending yourself something to read on a plane.
+
+**`beats`** — the beat sheet. Title and premise only, one line per bit, large
+type, high contrast, no body text. This is the stage artifact: something
+glanceable on a stool or taped to a monitor under bad lighting. It is what
+makes the app useful during a set rather than only before one.
+
+Beat sheet constraints: minimum 18pt, single column, numbered, fits one page
+for sets up to ~20 bits. If it needs a second page it has failed at its job —
+warn rather than paginate silently.
+
+---
+
+## 5. Scope
+
+### v1 — the taping-useful half
+- Auth: single bearer token from env var (real JWT deferred — §8.3)
+- Bit CRUD, tagging, versioning with diff view
+- Setlist assembly, drag-and-drop ordering, running duration vs. target
+- **PDF export of a setlist** (promoted from v1.5)
+- Venue CRUD (minimal)
+- Show creation + minimal mobile log flow
+- Deployed to homelab, reachable from phone
+
+### v1.5
+- Real auth: JWT with refresh rotation
+- Actual-duration capture per bit
+- Bulk tag operations
+- Search across bit bodies
+- Bit detail: raw performance history list (no scoring, just the record)
+- Correct a logged show: relog replaces the show's performances (v1 refuses a
+  second `LogShow` outright — §6.5)
+
+### v2 — **gated on the logging habit surviving 6 weeks**
+- Derived metrics (§4.4) and library sort/filter by them
+- Hour-builder: assemble a long set, warn on untested bits
+- Setlist comparison view
+- Calendar view of shows
+
+### Explicitly out
+Collaboration, sharing, native mobile, offline sync, file attachments,
+background job processing, AI anything.
+
+> Attachments and async job processing were in 0.1 partly because they were a
+> good test surface. That is not a good enough reason. Cut.
+
+---
+
+## 6. API design
+
+**Protocol Buffers over Connect.** Services and messages are defined in `.proto`
+files; the Go server and the TypeScript client are both generated from them.
+Connect servers speak Connect, gRPC, and gRPC-Web over the same endpoint, and
+accept plain HTTP/JSON — so `curl`, Python `requests`, and browser `fetch` all
+work with no Envoy or grpc-web proxy in front.
+
+This is RPC, not REST. There are no resources, no `PATCH`, no ETags, and no
+RFC 9457 problem+json. The §6.4 and §6.5 semantics survive the translation
+unchanged — they were always more natural as RPC than as REST.
+
+### 6.1 Conventions
+
+- One proto package: `setlist.v1`. Directory `proto/setlist/v1/`.
+- IDs are UUIDv7, carried as `string`.
+- Timestamps are `google.protobuf.Timestamp`.
+- Optional scalars use `optional` (explicit presence), not sentinel values.
+- Enums are prefixed and start at `_UNSPECIFIED = 0`, per Buf lint defaults.
+- Errors are Connect codes (`invalid_argument`, `not_found`, `failed_precondition`,
+  `already_exists`) with `ErrorDetail` messages carrying field paths.
+- Validation rules are declared in the proto via **protovalidate**, not written
+  by hand in handlers.
+- Pagination follows the AIP-158 shape: `page_size` / `page_token` in the
+  request, `next_page_token` in the response. Default `page_size` 50, capped
+  at 200.
+- Mutating RPCs take an `idempotency_key` field. In v1 the server *enforces*
+  it only on `LogShow` — the one RPC sitting behind a retry queue. Elsewhere
+  the field exists in the schema so honoring it later is a server change, not
+  a schema change.
+- Every RPC takes a dedicated `XRequest` and returns a dedicated `XResponse`
+  message — never a bare entity, never `google.protobuf.Empty`. This is what
+  makes adding a field later a non-breaking change.
+
+### 6.2 Services
+
+```protobuf
+service BitService {
+  rpc CreateBit(...)        returns (...);
+  rpc GetBit(...)           returns (...);
+  rpc ListBits(...)         returns (...);   // filter: status, tag_ids
+  rpc UpdateBit(...)        returns (...);   // metadata + tags — not body
+  rpc ArchiveBit(...)       returns (...);   // soft delete
+  rpc CreateBitVersion(...) returns (...);   // body change → new version
+  rpc ListBitVersions(...)  returns (...);
+  rpc DiffBitVersions(...)  returns (...);   // from, to — server-computed
+  rpc ListBitPerformances(...) returns (...); // v1.5 — raw record, no scoring
+}
+
+service SetlistService {
+  rpc CreateSetlist(...)    returns (...);
+  rpc GetSetlist(...)       returns (...);
+  rpc ListSetlists(...)     returns (...);
+  rpc UpdateSetlist(...)    returns (...);   // name/target/template — not items
+  rpc DeleteSetlist(...)    returns (...);
+  rpc ReorderSetlist(...)   returns (...);   // full ordered replace — §6.4
+  rpc DuplicateSetlist(...) returns (...);
+}
+
+service TagService {
+  rpc ListTags(...)   returns (...);   // query prefix for autocomplete
+  rpc CreateTag(...)  returns (...);
+  rpc RenameTag(...)  returns (...);
+  rpc MergeTags(...)  returns (...);   // reassigns, deletes source
+  rpc DeleteTag(...)  returns (...);   // failed_precondition if in use
+}
+
+service VenueService {
+  rpc CreateVenue(...) returns (...);
+  rpc ListVenues(...)  returns (...);
+  rpc UpdateVenue(...) returns (...);
+}
+
+service ShowService {
+  rpc CreateShow(...) returns (...);
+  rpc GetShow(...)    returns (...);
+  rpc ListShows(...)  returns (...);   // filter: date range, venue
+  rpc UpdateShow(...) returns (...);
+  rpc LogShow(...)    returns (...);   // §6.5
+}
+```
+
+Three notes on the surface above:
+
+- **Bit↔tag assignment has no RPCs of its own.** `CreateBit` and `UpdateBit`
+  take the complete `tag_ids` list, replace semantics — same shape as §6.4.
+  Tags are created explicitly via `CreateTag` first; the API never conjures
+  tags from strings as a side effect.
+- **Setlist membership changes go through `ReorderSetlist`.** Adding and
+  removing a bit are the same operation as reordering: send the full list.
+  `UpdateSetlist` touches only name, target, and the template flag.
+- **`DiffBitVersions` returns a server-computed line diff.** The frontend
+  renders the hunks it is given. A diff is a pure function — unit-testable on
+  the server, a rendering behavior everywhere else.
+
+### 6.3 What is *not* Connect
+
+**PDF export is a plain `net/http` handler**, mounted alongside the Connect
+services: `GET /export/setlist/{id}.pdf?mode=full|beats`. Binary download over
+RPC is awkward and buys nothing. Accepted asymmetry — the server runs both a
+Connect mux and a small conventional handler.
+
+`/healthz` and `/readyz` are likewise plain HTTP, so Kubernetes probes and CI
+wait loops need no special client.
+
+### 6.4 Reordering
+
+`ReorderSetlist` takes the **complete ordered list** of `{bit_id, note}` and
+replaces the collection. Not per-item position updates.
+
+Idempotent, atomic, immune to partial-update races, and makes the drag-and-drop
+assertion a single clean call. The REST version of this used `If-Match` against
+an ETag for optimistic concurrency; the RPC version carries an explicit
+`expected_version` int on the setlist instead, and returns `failed_precondition`
+on mismatch.
+
+### 6.5 Show logging
+
+One atomic RPC:
+
+```protobuf
+message LogShowRequest {
+  string show_id = 1;
+  string setlist_id = 2;
+  repeated LogEntry entries = 3;
+  optional string notes = 4;
+  string idempotency_key = 5;
+}
+
+message LogEntry {
+  string bit_id = 1;
+  Outcome outcome = 2;
+  optional int32 actual_duration_sec = 3;
+}
+```
+
+Version snapshotting happens server-side — the client never sends
+`bit_version_id`. Keeps the mobile client dumb and prevents a stale client from
+attributing a performance to the wrong version.
+
+Semantics, pinned down:
+
+- **`entries` lists performed bits only**, in setlist order. Setlist members
+  absent from `entries` are recorded as `cut` — derived server-side, never
+  sent. In the UI this falls out of §7.2: an untapped row submits as cut.
+- **Off-setlist bits are accepted** — material gets inserted on the fly. They
+  take positions after the setlist's, in entry order.
+- **`position` is the setlist position** (cut rows included). Mid-show
+  reordering is not capturable in a 60-second flow and is not attempted.
+- **One log per show.** A second `LogShow` for the same `show_id` returns
+  `failed_precondition`; a retry with the same `idempotency_key` is, of
+  course, idempotent. Correcting a mis-tap is v1.5's relog-replaces flow
+  (§5), not a v1 edit surface.
+
+---
+
+## 7. UI
+
+### 7.1 Screens
+
+| Screen | Version | Notes |
+|---|---|---|
+| Library (bit list) | v1 | Premise as row subtitle; filter by tag/status; **no metric sorting until v2** |
+| Bit detail | v1 | Title, premise, body, versions, diff, tags |
+| Setlist builder | v1 | Two-pane, drag-and-drop, running duration |
+| Setlist export | v1 | Both modes (§4.5); beat sheet is the stage artifact |
+| Show log (mobile) | v1 | 60-second constraint |
+| Shows list | v1 | Reverse chronological |
+| Venues | v1 | Minimal CRUD |
+| Tag management | v1.5 | Rename, merge, orphan cleanup |
+
+### 7.2 Show log requirements
+
+- ≤2 taps from app root.
+- Prefills today's show and its attached setlist (§4.1); falls back to the
+  last-used setlist.
+- One row per bit, four outcome buttons, thumb-reachable.
+- An untapped row submits as `cut` (§6.5), styled so it reads as a decision,
+  not an omission. No fifth button; cutting is the absence of a tap.
+- No required free-text.
+- Optimistic submit; queue and retry on failure.
+- **Acceptance test: 8-bit set logged in under 60 seconds, one-handed.**
+
+### 7.3 Design notes
+
+Dense over airy — a tool, not a marketing page. Builder works at 1280px+; log
+flow works at 375px. Dark mode from the start; it will be used in dark rooms.
+
+Frontend stays deliberately dumb (§8 rationale): generated API client, server
+state in TanStack Query, minimal local state, no clever abstractions.
+
+---
+
+## 8. Technical stack
+
+**Schema & API**
+- Protocol Buffers (proto3), `proto/setlist/v1/`
+- **`buf`** — lint, format, breaking-change detection, managed codegen
+- **Connect** (connectrpc.com) — Go server + TypeScript client from the same protos
+- **protovalidate** — validation rules declared in the proto
+
+**Backend — Go**
+- Go 1.22+
+- PostgreSQL 16
+- `sqlc` — type-safe Go from raw SQL
+- `goose` — migrations
+- `testcontainers-go` for backend integration tests
+- PDF generation: `gopdf` or `maroto`
+- Auth: bearer token from env var in v1; real JWT with refresh rotation at v1.5
+
+**Frontend**
+- React 18 + TypeScript, Vite
+- `@connectrpc/connect-web` + generated TS client
+- TanStack Query
+- `dnd-kit` for drag-and-drop
+- Tailwind CSS
+
+**Infrastructure**
+- Docker, multi-stage; static binary into distroless (~15MB image)
+- **The Go binary embeds the built SPA** (`embed.FS`) and serves it alongside
+  the API. One process, one container, one origin — CORS never enters the
+  picture. In dev, Vite proxies API calls to the Go server.
+- docker-compose for local dev
+- Homelab Kubernetes for deployment
+- GitHub Actions CI
+- **Nightly `pg_dump` shipped off-box.** The database is the only copy of the
+  material; losing it loses the record. A backup that has never been restored
+  is a hope, not a backup — one restore drill before milestone 6.
+
+### 8.0 Why proto + Connect
+
+Reversed from 0.4's Huma/OpenAPI plan. The deciding reason is external to the
+project: **the services under test at work define their API models in proto.**
+Reading those definitions fluently, and understanding the Go they generate, is a
+direct capability upgrade in the day job. No other schema choice does that.
+
+Secondary reasons:
+
+- **`buf breaking` in CI is a better contract story than schema fuzzing.**
+  Failing a build on a backward-incompatible API change is a thing most SDET
+  portfolios do not contain, and it is closer to what platform teams actually
+  care about.
+- **Single source of truth, enforced by codegen.** Same property the Huma plan
+  had, by a different route.
+- **Validation lives in the schema** via protovalidate, not scattered in handlers.
+- **Testing Connect/gRPC is uncommon in SDET work.** It differentiates.
+
+Connect specifically, rather than plain gRPC: it serves HTTP/JSON on the same
+endpoint, so the API stays inspectable with `curl` and callable from Python
+`requests` without a proxy. If work uses plain gRPC, the proto and codegen
+skills transfer wholly — only the transport differs, and Connect can serve
+gRPC too.
+
+### 8.1 What this costs
+
+Stated plainly, because these are real:
+
+- **Schemathesis is out.** There is no OpenAPI document to fuzz. `buf breaking`
+  replaces it as the contract mechanism (§9). Property-based API fuzzing can be
+  reintroduced later against the JSON transport if it turns out to be missed.
+- **REST idioms are gone** — `PATCH`, ETags, `problem+json`, resource URLs.
+  Some of that is genuinely useful vocabulary in interviews. Offset by the
+  plain-HTTP export handler (§6.3), which keeps a small conventional surface.
+- **Two servers in one process** — Connect mux plus plain handlers.
+- **A fourth new technology** on top of Go, React, and TypeScript.
+
+### 8.2 Why Go
+
+1. **It is the platform-engineering language** — Kubernetes, Docker, Terraform,
+   Prometheus, etcd. The DevOps/Platform transition is the point.
+2. **It pays off at work immediately.** The services under test are Go, defined
+   in proto. Reading them turns black-box testing into something better, and
+   there are colleagues to ask.
+3. **A CRUD service is Go's sweet spot.** No generics gymnastics, no heavy
+   concurrency, no lifetime puzzles. Productive in ~2 weeks.
+
+Python is not being traded away — the test repo (§9) stays pytest and Playwright.
+
+### 8.3 Paying for the added scope
+
+Proto + Connect + buf is a fourth new thing on evenings that already contain a
+taping and a job search. To keep v1 the same size, **real auth moves to v1.5**:
+v1 authenticates with a single bearer token read from an env var. Auth is a
+good test surface, but it is a well-understood one that can be added at any
+time — the schema tooling is the thing worth learning now.
+
+Browser mechanics, since a bearer token has to reach an SPA somehow: first
+visit shows a token prompt; the token lives in `localStorage` and a client
+interceptor attaches `Authorization: Bearer` to every call. The PDF export is
+fetched with the header and saved via a blob URL — never a bare `<a href>`,
+because a navigation cannot carry the header. This is a homelab app for one
+person; the token gates the door and TLS at the ingress does the rest.
+
+---
+
+## 9. Testability requirements
+
+Product requirements, not test-repo concerns. The app ships with these.
+
+- **Protos are the contract, and CI enforces it.** `buf lint`, `buf format
+  --diff`, and generated-code drift check (regenerate, fail on uncommitted
+  diff) on every PR.
+- **`buf breaking` against the main branch.** A backward-incompatible schema
+  change fails the build. This is the headline contract-testing mechanism and
+  replaces Schemathesis.
+- **JSON transport stays enabled in all environments.** The Python test repo
+  calls the API over plain HTTP/JSON rather than through a generated gRPC
+  client, which keeps the API inspectable and the test repo's dependencies
+  light.
+- **`data-testid` on every interactive element.** Convention:
+  `{screen}-{element}-{identifier}`, e.g. `setlist-item-drag-handle-3`.
+  Enforced by lint rule.
+- **Seed and reset RPCs behind a flag.** A `TestService` with `Seed` (takes a
+  fixture name, returns created IDs) and `Reset` (truncate + re-migrate),
+  registered on the mux only when `APP_ENV=test`. Kept in a separate
+  `setlist.test.v1` proto package so it is obvious it is not part of the
+  product API and is excluded from `buf breaking` checks.
+- **Deterministic clock.** An `x-test-now` request header overrides `now()`
+  when `APP_ENV=test` — Connect passes headers through, so this works
+  identically over JSON and gRPC transports.
+  Build this at milestone 0 — retrofitting a clock abstraction into existing
+  query code is miserable, and anything date-sensitive is untestable without it.
+- **`/healthz` and `/readyz`.** CI waits on `/readyz` before running tests.
+- **Structured JSON logs** with a request ID echoed in response headers, so a
+  failing test traces to a server-side line. Emitted from a Connect
+  interceptor, not per-handler.
+- **Published container images tagged by commit SHA.** The test repo pulls a
+  tag; it never builds the app.
+
+The E2E/API repo is separate and consumes a published image. Two repos, not a
+monorepo — it forces real versioning and environment provisioning.
+
+---
+
+## 10. Milestones
+
+| # | Deliverable | Done when |
+|---|---|---|
+| 0 | Skeleton | Protos defined, `buf generate` wired, Go + Postgres + React in compose, `/healthz` green, CI runs lint + breaking + drift check on PR, **deterministic clock in place** |
+| 1 | Bits | CRUD + versioning + diff |
+| 2 | Setlists | Builder with drag-and-drop, duration math |
+| 3 | Export | Print-ready PDF of a setlist |
+| 4 | **Use it** | One setlist built in the app and taken on stage |
+| 5 | Shows | Show CRUD + minimal mobile log flow |
+| 6 | Deploy | Running in homelab, reachable from phone |
+| 7 | **Log it** | One real gig logged on a phone, post-show, in the wild |
+| 8 | Test repo | Separate repo, API (JSON transport) + UI suites green against a published tag |
+
+**Milestone 4 is the first real gate.** If the builder isn't good enough to
+replace whatever you do now, fix that before writing the logging half.
+
+**Milestone 7 gates v2 entirely.** Six weeks of actual logging, or the
+analytics layer never gets built. That is an acceptable outcome — the app is
+still useful and the test repo still has everything it needs.
+
+---
+
+## 11. Working practice (Claude Code)
+
+Three files, kept separate. Conflating them is why trackers rot.
+
+**`CLAUDE.md` — durable conventions.** Auto-loaded every session. Stack,
+commands for test/lint/migrate/`buf generate`, `data-testid` format, "reorder
+is a full-collection replace", "protos are the source of truth — never
+hand-edit anything under `gen/`, change the `.proto` and regenerate", "new
+fields are added, never renumbered or reused".
+
+That last one matters more than it looks: an assistant that renumbers a proto
+field to tidy things up has silently broken wire compatibility, and `buf
+breaking` is the only thing that will catch it.
+
+Include the instruction: *at the end of any task that changes state, update
+`STATE.md`.*
+
+**`setlist-spec.md` — this document. The contract.** When a decision changes, edit the
+spec. Do not record the change elsewhere; two sources drift and then neither is
+trusted.
+
+**`STATE.md` — current position.** ~40 lines, rewritten constantly:
+- Current milestone and its done-condition
+- What is mid-flight right now
+- Known-broken things and deferred TODOs
+- Decisions made during implementation that extend or contradict the spec
+
+**Not** a log of completed work — that is `git log`, and it is better than
+anything hand-maintained. A tracker that accumulates a changelog becomes a file
+nobody reads and every session pays tokens to load.
+
+Commit all three. `STATE.md` earns its keep only across sessions — it is what
+prevents twenty minutes of archaeology after a two-week gap for taping prep.
+
+---
+
+## 12. Risks
+
+| Risk | Severity | Mitigation |
+|---|---|---|
+| Four new things at once (Go + React + TS + proto/buf) | **High** | Frontend stays dumb; real auth deferred to v1.5 to keep v1 the same size |
+| Connect/proto tooling rabbit hole | Medium | `buf` handles codegen; if a day goes to plugin config, fall back to REST and keep the protos as documentation |
+| Scope creep starves taping prep | **High** | v1 frozen; anything new goes to v2; milestone 4 is early on purpose |
+| Logging habit doesn't stick | Medium | Downgraded from Critical — analytics deferred, so the app survives this outcome |
+| Show volume too low for meaningful stats | Medium | §4.4 deferred until a year of data exists |
+| Online-only fails backstage on bad signal | Medium | Optimistic submit + retry queue |
+| Homelab data loss — the record is irreplaceable | **High** | Nightly off-box `pg_dump`; restore drill before milestone 6 |
+| Built for the test repo, not for use | Medium | Attachments/async jobs cut; milestone 4 gate |
+| Versioning UX is fiddly | Low | Auto-version on save with optional note; no manual commit step |
+
+---
+
+## 13. Decisions made in this draft
+
+Overrule any of these:
+
+1. **Go backend.** Platform-engineering alignment, work relevance, good fit.
+2. **Protos over Connect**, generating both Go server and TS client. Chosen
+   because work defines API models in proto — see §8.0. Reversed from 0.4.
+3. **`buf breaking` in CI is the contract mechanism**, replacing Schemathesis.
+4. **Analytics deferred to v2 and gated** on the logging habit surviving.
+5. **PDF export promoted to v1** — it is where the app touches a real gig.
+6. **Attachments and async jobs cut entirely.** Test surface is not sufficient
+   justification for scope.
+7. **Four-point outcome scale, not numeric.** Speed over granularity.
+8. **`cut` recorded as a performance row.** Preserves plan-vs-actual.
+9. **Versions auto-created on body edit**, not manually committed.
+10. **Reorder is a full-collection replace**, with `expected_version` for
+    optimistic concurrency.
+11. **Show logging is one atomic RPC.**
+12. **v1 auth is a bearer token from an env var.** Real JWT with refresh
+    rotation moves to v1.5, paying for the proto/Connect scope (§8.3).
+13. **Venue is a first-class entity**, not a string on Show.
+14. **SPA, not server-rendered.** Hard API boundary, better test surface.
+15. **PDF export and health endpoints stay plain HTTP**, not RPC.
+16. **`premise` is optional and lives on Bit**, stable across versions.
+17. **Tags are freeform but a real entity**, so rename/merge stay possible.
+18. **Audience size is bucketed and optional**, captured at show creation.
+19. **Export has two modes**, `full` and `beats`.
+
+### Added in 0.6
+
+20. **`Setlist.version` is a real column**, incremented on every mutation —
+    §6.4's `expected_version` finally has something to check against.
+21. **`Show.setlist_id`, optional, attached before logging.** A `LogShow`
+    naming a different setlist saves the override back.
+22. **Cut is derived server-side.** The client sends performed bits only;
+    untapped rows in the log UI submit as cut.
+23. **One `LogShow` per show in v1.** Corrections are a v1.5 relog-replaces
+    flow.
+24. **Archival is orthogonal to status.** Archived bits vanish from library
+    and picker but stay on setlists, flagged, still counting toward duration.
+25. **Bit tagging is a full-replace `tag_ids` list** on create/update; no
+    implicit tag creation from strings.
+26. **The Go binary embeds and serves the SPA.** One origin; no CORS, and the
+    PDF download stays same-origin.
+27. **Idempotency is enforced only on `LogShow` in v1.** The field exists on
+    every mutation so enforcing it later is not a schema change.
+28. **`Show.date` is a civil date**, not a timestamp. Late shows belong to the
+    day they happened.
+29. **Nightly off-box backups, restore drill before deploy.** The database is
+    the only copy of the material.
+
+---
+
+## 14. Resolved questions
+
+All four 0.2 open questions are settled. Recorded here with reasoning so future
+sessions don't relitigate them.
+
+1. **`premise` — yes, optional, on Bit not BitVersion.** It survives rewrites
+   by design; a changed premise means a different bit. Doubles as the library
+   subtitle and the beat-sheet line, which is what earns it a schema slot.
+2. **Tags — freeform with autocomplete, stored as a real entity.** Taxonomy
+   emerges from use rather than being guessed up front, and the join table
+   keeps rename/merge available for when it drifts.
+3. **`audience_size_bucket` — yes, buckets not numbers, optional.** Captured at
+   show creation, never in the log flow. Room size is what separates "this bit
+   is inconsistent" from "this bit was mis-roomed".
+4. **Beat-sheet export — yes, as a mode alongside full.** It is the only part
+   of the app used *during* a set rather than before one.
+
+### Still open (non-blocking)
+
+- Does the beat sheet need manual line-break control, or is premise-only
+  sufficient? Answer after using it once on stage.
+- Should tag autocomplete rank by usage frequency or recency? Trivial to change;
+  decide when there are enough tags to notice.
