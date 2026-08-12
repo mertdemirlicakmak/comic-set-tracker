@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Bit struct {
@@ -30,6 +31,17 @@ type BitVersion struct {
 	CreatedAt     time.Time
 }
 
+type Performance struct {
+	ID                uuid.UUID
+	ShowID            uuid.UUID
+	BitID             uuid.UUID
+	BitVersionID      uuid.UUID
+	Position          int32
+	Outcome           string
+	ActualDurationSec *int32
+	Note              *string
+}
+
 type Setlist struct {
 	ID                uuid.UUID
 	Name              string
@@ -47,8 +59,28 @@ type SetlistItem struct {
 	Note      *string
 }
 
+type Show struct {
+	ID                 uuid.UUID
+	VenueID            uuid.UUID
+	SetlistID          *uuid.UUID
+	Date               pgtype.Date
+	ShowType           string
+	SlotDurationSec    int32
+	AudienceSizeBucket *string
+	Notes              *string
+	LogIdempotencyKey  *string
+}
+
 type Tag struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+}
+
+type Venue struct {
+	ID       uuid.UUID
+	Name     string
+	City     string
+	RoomType string
+	Notes    *string
 }

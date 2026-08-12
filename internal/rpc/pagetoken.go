@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -21,7 +22,16 @@ const (
 	tokenKindBitVersions = "bit_versions/1"
 	tokenKindTags        = "tags/1"
 	tokenKindSetlists    = "setlists/1"
+	tokenKindVenues      = "venues/1"
+	tokenKindShows       = "shows/1"
 )
+
+// The separator inside the two compound cursors. A comma cannot appear in
+// either half — one is a folded venue name... which CAN contain a comma, so
+// the venue cursor puts the uuid FIRST and cuts on the first comma, leaving
+// the name to hold whatever it likes. The show cursor's halves are a
+// YYYY-MM-DD date and a uuid, neither of which can contain one.
+const cursorSep = ","
 
 // encodePageToken renders "<kind>:<cursor>" as unpadded base64url.
 //
@@ -116,6 +126,79 @@ func decodeTagsCursor(token string) (*string, error) {
 		return nil, err
 	}
 	return &cursor, nil
+}
+
+// venuesCursor is ListVenues' keyset position: a folded name plus the id that
+// breaks its ties. Two rooms can share a name in different cities, so the name
+// alone is not a total order and a page boundary landing between them would
+// skip or repeat one.
+type venuesCursor struct {
+	Name string
+	ID   uuid.UUID
+}
+
+// encodeVenuesCursor puts the ID FIRST, then the name. A venue name may
+// contain a comma ("Hoxton, Shoreditch"); a uuid may not, so cutting on the
+// first separator is unambiguous only in this order.
+func encodeVenuesCursor(name string, id uuid.UUID) string {
+	return encodePageToken(tokenKindVenues, id.String()+cursorSep+name)
+}
+
+func decodeVenuesCursor(token string) (*venuesCursor, error) {
+	if token == "" {
+		return nil, nil
+	}
+	cursor, err := decodePageToken(token, tokenKindVenues)
+	if err != nil {
+		return nil, err
+	}
+
+	rawID, name, found := strings.Cut(cursor, cursorSep)
+	if !found {
+		return nil, invalidArgument("page_token", "malformed page token")
+	}
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return nil, invalidArgument("page_token", "malformed page token")
+	}
+	return &venuesCursor{Name: name, ID: id}, nil
+}
+
+// showsCursor is ListShows' keyset position: a civil date plus the id that
+// breaks its ties. Two sets in one night is the normal case, so date alone is
+// not a total order.
+type showsCursor struct {
+	Date string
+	ID   uuid.UUID
+}
+
+func encodeShowsCursor(date string, id uuid.UUID) string {
+	return encodePageToken(tokenKindShows, date+cursorSep+id.String())
+}
+
+func decodeShowsCursor(token string) (*showsCursor, error) {
+	if token == "" {
+		return nil, nil
+	}
+	cursor, err := decodePageToken(token, tokenKindShows)
+	if err != nil {
+		return nil, err
+	}
+
+	date, rawID, found := strings.Cut(cursor, cursorSep)
+	if !found {
+		return nil, invalidArgument("page_token", "malformed page token")
+	}
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		return nil, invalidArgument("page_token", "malformed page token")
+	}
+	// The date's SHAPE is part of the token contract: a cursor the SQL cannot
+	// parse as a DATE would otherwise surface as a 500 two layers down.
+	if _, err := time.Parse(civilDate, date); err != nil {
+		return nil, invalidArgument("page_token", "malformed page token")
+	}
+	return &showsCursor{Date: date, ID: id}, nil
 }
 
 // pageLimit applies AIP-158's default and cap. protovalidate already rejects

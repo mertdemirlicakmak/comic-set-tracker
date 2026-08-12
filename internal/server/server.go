@@ -31,9 +31,9 @@ type Options struct {
 	Migrate func(ctx context.Context) error
 }
 
-// New builds the complete HTTP handler: Connect services (validated by the
-// protovalidate interceptor, stubbed as Unimplemented for milestone 0),
-// health probes, SPA fallback, all wrapped by the middleware chain.
+// New builds the complete HTTP handler: every setlist.v1 service (validated by
+// the protovalidate interceptor), the PDF export, health probes, SPA fallback,
+// all wrapped by the middleware chain.
 func New(opts Options) http.Handler {
 	interceptors := connect.WithInterceptors(
 		// Outermost: connect's chain reverses the slice, so this sees every
@@ -50,6 +50,8 @@ func New(opts Options) http.Handler {
 		bitSvc     setlistv1connect.BitServiceHandler     = setlistv1connect.UnimplementedBitServiceHandler{}
 		tagSvc     setlistv1connect.TagServiceHandler     = setlistv1connect.UnimplementedTagServiceHandler{}
 		setlistSvc setlistv1connect.SetlistServiceHandler = setlistv1connect.UnimplementedSetlistServiceHandler{}
+		venueSvc   setlistv1connect.VenueServiceHandler   = setlistv1connect.UnimplementedVenueServiceHandler{}
+		showSvc    setlistv1connect.ShowServiceHandler    = setlistv1connect.UnimplementedShowServiceHandler{}
 		// Plain HTTP, so there is no Unimplemented twin to fall back on: nil
 		// means the route answers 503 (see exportHandler below).
 		exportSvc http.Handler
@@ -58,17 +60,18 @@ func New(opts Options) http.Handler {
 		st := store.NewStore(opts.Pool)
 		bitSvc, tagSvc = rpc.NewBitService(st), rpc.NewTagService(st)
 		setlistSvc = rpc.NewSetlistService(st)
+		venueSvc, showSvc = rpc.NewVenueService(st), rpc.NewShowService(st)
 		exportSvc = rpc.NewExportHandler(st)
 	} else {
-		opts.Logger.Warn("no database pool: BitService, TagService, SetlistService and PDF export are unimplemented")
+		opts.Logger.Warn("no database pool: every service and the PDF export are unimplemented")
 	}
 
 	mux := http.NewServeMux()
 	mux.Handle(setlistv1connect.NewBitServiceHandler(bitSvc, interceptors))
 	mux.Handle(setlistv1connect.NewSetlistServiceHandler(setlistSvc, interceptors))
 	mux.Handle(setlistv1connect.NewTagServiceHandler(tagSvc, interceptors))
-	mux.Handle(setlistv1connect.NewVenueServiceHandler(&venueService{}, interceptors))
-	mux.Handle(setlistv1connect.NewShowServiceHandler(&showService{}, interceptors))
+	mux.Handle(setlistv1connect.NewVenueServiceHandler(venueSvc, interceptors))
+	mux.Handle(setlistv1connect.NewShowServiceHandler(showSvc, interceptors))
 
 	// Test-only surface (spec §9): registered only when APP_ENV=test.
 	if opts.Config.AppEnv == config.EnvTest {

@@ -44,6 +44,8 @@ type harness struct {
 	Bits     setlistv1connect.BitServiceClient
 	Setlists setlistv1connect.SetlistServiceClient
 	Tags     setlistv1connect.TagServiceClient
+	Venues   setlistv1connect.VenueServiceClient
+	Shows    setlistv1connect.ShowServiceClient
 	Test     testv1connect.TestServiceClient
 
 	Now time.Time
@@ -99,13 +101,15 @@ func newHarnessWith(
 	)
 
 	return &harness{
-		Pool: pool,
-		URL:  srv.URL,
-		HTTP: httpClient,
-		Logs: logs,
+		Pool:     pool,
+		URL:      srv.URL,
+		HTTP:     httpClient,
+		Logs:     logs,
 		Bits:     setlistv1connect.NewBitServiceClient(httpClient, srv.URL, opts),
 		Setlists: setlistv1connect.NewSetlistServiceClient(httpClient, srv.URL, opts),
 		Tags:     setlistv1connect.NewTagServiceClient(httpClient, srv.URL, opts),
+		Venues:   setlistv1connect.NewVenueServiceClient(httpClient, srv.URL, opts),
+		Shows:    setlistv1connect.NewShowServiceClient(httpClient, srv.URL, opts),
 		Test:     testv1connect.NewTestServiceClient(httpClient, srv.URL, opts),
 		Now:      harnessNow,
 	}

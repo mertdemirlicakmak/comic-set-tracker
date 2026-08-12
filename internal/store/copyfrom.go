@@ -9,6 +9,52 @@ import (
 	"context"
 )
 
+// iteratorForInsertPerformances implements pgx.CopyFromSource.
+type iteratorForInsertPerformances struct {
+	rows                 []InsertPerformancesParams
+	skippedFirstNextCall bool
+}
+
+func (r *iteratorForInsertPerformances) Next() bool {
+	if len(r.rows) == 0 {
+		return false
+	}
+	if !r.skippedFirstNextCall {
+		r.skippedFirstNextCall = true
+		return true
+	}
+	r.rows = r.rows[1:]
+	return len(r.rows) > 0
+}
+
+func (r iteratorForInsertPerformances) Values() ([]interface{}, error) {
+	return []interface{}{
+		r.rows[0].ID,
+		r.rows[0].ShowID,
+		r.rows[0].BitID,
+		r.rows[0].BitVersionID,
+		r.rows[0].Position,
+		r.rows[0].Outcome,
+		r.rows[0].ActualDurationSec,
+		r.rows[0].Note,
+	}, nil
+}
+
+func (r iteratorForInsertPerformances) Err() error {
+	return nil
+}
+
+// The whole log, as one round trip. Cut rows are included: they are derived
+// server-side from the setlist (spec §6.5) and are ordinary rows by the time
+// they reach here.
+//
+// :copyfrom rather than a multi-array unnest because sqlc's parser has no
+// seven-argument unnest, and rather than a loop because a 40-bit set should
+// not be 40 round trips — the same reasoning as InsertSetlistItems.
+func (q *Queries) InsertPerformances(ctx context.Context, arg []InsertPerformancesParams) (int64, error) {
+	return q.db.CopyFrom(ctx, []string{"performances"}, []string{"id", "show_id", "bit_id", "bit_version_id", "position", "outcome", "actual_duration_sec", "note"}, &iteratorForInsertPerformances{rows: arg})
+}
+
 // iteratorForInsertSetlistItems implements pgx.CopyFromSource.
 type iteratorForInsertSetlistItems struct {
 	rows                 []InsertSetlistItemsParams

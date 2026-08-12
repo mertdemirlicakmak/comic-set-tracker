@@ -25,6 +25,15 @@ const (
 	constraintSetlistItemsBitFK     = "setlist_items_bit_id_fkey"
 	constraintSetlistItemsSetlistFK = "setlist_items_setlist_id_fkey"
 	constraintSetlistTargetDuration = "setlists_target_duration_sec_check"
+
+	constraintShowsVenueFK          = "shows_venue_id_fkey"
+	constraintShowsSetlistFK        = "shows_setlist_id_fkey"
+	constraintShowsSlotDuration     = "shows_slot_duration_sec_check"
+	constraintPerformancesShowBit   = "performances_show_id_bit_id_key"
+	constraintPerformancesShowPos   = "performances_show_id_position_key"
+	constraintPerformancesBitFK     = "performances_bit_id_fkey"
+	constraintPerformancesVersionFK = "performances_bit_version_id_fkey"
+	constraintPerformancesShowFK    = "performances_show_id_fkey"
 )
 
 // fieldError builds a Connect error carrying a setlist.v1.ErrorDetail naming
@@ -103,6 +112,14 @@ func storeError(err error) *connect.Error {
 			// before the handler runs, and the delete half of the replace has
 			// already emptied the collection. Backstop only.
 			return invalidArgument("items", "a bit may appear at most once per setlist")
+		case constraintPerformancesShowBit, constraintPerformancesShowPos:
+			// Both are unreachable while LogShow holds the show's row lock:
+			// the entry list is CEL-checked for duplicate bit ids, and
+			// positions are assigned from the setlist and an append counter.
+			// CodeAborted is the honest answer for a lost race — nothing is
+			// wrong with the request.
+			return fieldError(connect.CodeAborted, "show_id",
+				"a concurrent log wrote this show first; retry")
 		}
 	case store.PgForeignKeyViolation:
 		switch pgErr.ConstraintName {
@@ -116,12 +133,32 @@ func storeError(err error) *connect.Error {
 			return invalidArgument("items", "bit does not exist")
 		case constraintSetlistItemsSetlistFK:
 			return notFound("setlist_id", "setlist not found")
+		case constraintShowsVenueFK:
+			// Not resolved ahead of the insert the way ReorderSetlist resolves
+			// bit ids: there is one venue per show, so there is no index to
+			// name and the FK is already the exact answer.
+			return notFound("venue_id", "venue not found")
+		case constraintShowsSetlistFK:
+			return notFound("setlist_id", "setlist not found")
+		case constraintPerformancesBitFK:
+			// LogShow resolves bit ids itself so it can name the entry index;
+			// this catches a bit deleted between that check and the insert.
+			return invalidArgument("entries", "bit does not exist")
+		case constraintPerformancesShowFK:
+			return notFound("show_id", "show not found")
+		case constraintPerformancesVersionFK:
+			// The version is snapshotted server-side, so a dangling one is a
+			// bug here, not bad input. Left to internal deliberately.
+			return nil
 		}
 	case store.PgCheckViolation:
-		if pgErr.ConstraintName == constraintSetlistTargetDuration {
+		switch pgErr.ConstraintName {
+		case constraintSetlistTargetDuration:
 			// protovalidate caps this at 21600 already; reachable only if the
 			// interceptor is bypassed.
 			return invalidArgument("target_duration_sec", "target duration is out of range")
+		case constraintShowsSlotDuration:
+			return invalidArgument("slot_duration_sec", "slot duration is out of range")
 		}
 	}
 
