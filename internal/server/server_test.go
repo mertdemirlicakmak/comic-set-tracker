@@ -44,20 +44,47 @@ func authedClient(srv *httptest.Server) *http.Client {
 	}
 }
 
-func TestNew_StubsReturnUnimplemented(t *testing.T) {
+func TestNew_UnbuiltServicesReturnUnimplemented(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestServer(t, config.EnvDev)
+	client := setlistv1connect.NewVenueServiceClient(authedClient(srv), srv.URL)
+
+	// VenueService, not SetlistService: setlists were built at milestone 2, so
+	// they no longer answer from a stub. Venues arrive at milestone 5.
+	//
+	// A request that passes protovalidate, so the stub itself answers.
+	_, err := client.CreateVenue(context.Background(), connect.NewRequest(&setlistv1.CreateVenueRequest{
+		Name:     "the cellar",
+		City:     "Istanbul",
+		RoomType: setlistv1.RoomType_ROOM_TYPE_CLUB,
+	}))
+	if err == nil {
+		t.Fatal("CreateVenue succeeded, want CodeUnimplemented from the stub")
+	}
+	if got := connect.CodeOf(err); got != connect.CodeUnimplemented {
+		t.Errorf("CreateVenue error code = %v, want %v", got, connect.CodeUnimplemented)
+	}
+}
+
+// TestNew_BitServiceUnimplementedWithoutDatabase pins the nil-pool fallback in
+// New: the milestone-1 services need a store, and without one they must
+// degrade to Unimplemented rather than panicking on the first request. Only
+// the unit tests in this file ever hit that path — cmd/server exits when
+// db.NewPool fails.
+func TestNew_BitServiceUnimplementedWithoutDatabase(t *testing.T) {
 	t.Parallel()
 
 	srv := newTestServer(t, config.EnvDev)
 	client := setlistv1connect.NewBitServiceClient(authedClient(srv), srv.URL)
 
-	// A request that passes protovalidate, so the stub itself answers.
 	_, err := client.CreateBit(context.Background(), connect.NewRequest(&setlistv1.CreateBitRequest{
 		Title:                "opener",
 		Body:                 "the bit text",
 		EstimatedDurationSec: 60,
 	}))
 	if err == nil {
-		t.Fatal("CreateBit succeeded, want CodeUnimplemented from the stub")
+		t.Fatal("CreateBit succeeded without a database, want CodeUnimplemented")
 	}
 	if got := connect.CodeOf(err); got != connect.CodeUnimplemented {
 		t.Errorf("CreateBit error code = %v, want %v", got, connect.CodeUnimplemented)

@@ -88,6 +88,9 @@ export const ListTagsRequestSchema: GenMessage<ListTagsRequest> = /*@__PURE__*/
  */
 export type ListTagsResponse = Message<"setlist.v1.ListTagsResponse"> & {
   /**
+   * Ordered case-folded by name (lower(name) ascending), the autocomplete
+   * order.
+   *
    * @generated from field: repeated setlist.v1.Tag tags = 1;
    */
   tags: Tag[];

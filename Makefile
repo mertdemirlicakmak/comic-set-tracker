@@ -5,17 +5,50 @@
 # Override by exporting DATABASE_URL before calling make.
 DATABASE_URL ?= postgres://setlist:setlist@localhost:5433/setlist?sslmode=disable
 
-.PHONY: generate lint breaking test migrate up dev
+# Pinned like the goose CLI below, so the tool generating the committed code
+# cannot drift from the one CI checks it with. CGO_ENABLED=0 is load-bearing:
+# with cgo on, `go run` compiles sqlc's vendored C Postgres parser (minutes,
+# and it needs a C toolchain); with it off, the pure-Go wazero parser is used.
+SQLC_VERSION ?= v1.31.1
+SQLC := CGO_ENABLED=0 go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
-## generate: regenerate Go server + TS client from the protos
-generate:
+# Every Go package except the stray one npm drops in web/node_modules
+# (flatted). `./...` makes `make test` locally and CI (which never runs npm ci)
+# disagree about what is being tested. Keep in sync when a new top-level Go
+# directory appears.
+GO_PKGS := ./cmd/... ./gen/... ./internal/... ./migrations/...
+
+.PHONY: generate generate-proto generate-sql sqlc-diff lint breaking test \
+        test-unit migrate up dev print-go-pkgs
+
+## generate: regenerate everything derived from a schema (protos and SQL)
+generate: generate-proto generate-sql
+
+## generate-proto: regenerate Go server + TS client from the protos
+generate-proto:
 	buf generate
 
-## lint: proto lint/format, go vet, frontend typecheck + eslint (data-testid rule)
+## generate-sql: regenerate internal/store from internal/store/queries
+generate-sql:
+	$(SQLC) generate
+
+## sqlc-diff: fail if the committed store is stale relative to the queries
+sqlc-diff:
+	$(SQLC) diff
+
+## lint: proto lint/format, SQL clock guard, go vet, frontend typecheck + eslint
 lint:
 	buf lint
 	buf format --diff --exit-code
-	go vet ./...
+	@# Time comes from the injected clock, never the database's (spec §9).
+	@# Comments are stripped first and call syntax is required: a bare word
+	@# match would fire on the queries' own "x-test-now" comments.
+	@if sed 's/--.*//' internal/store/queries/*.sql | grep -niE \
+		'(now[[:space:]]*\(|current_timestamp|current_date|localtimestamp|clock_timestamp|statement_timestamp|transaction_timestamp)'; then \
+		echo "internal/store/queries must take time from the injected clock, never the DB clock"; \
+		exit 1; \
+	fi
+	go vet $(GO_PKGS)
 	npm --prefix web run typecheck
 	npm --prefix web run lint
 
@@ -23,9 +56,15 @@ lint:
 breaking:
 	buf breaking --against '.git#branch=main'
 
-## test: backend tests
+## test: backend tests, including the Docker-backed integration suite
+# -count=1 because go test caches passing runs, and a cached green from a
+# database-backed suite is worse than no signal.
 test:
-	go test ./...
+	go test -count=1 -timeout=10m $(GO_PKGS)
+
+## test-unit: backend tests that need no Docker
+test-unit:
+	SETLIST_NO_DOCKER=1 go test -count=1 $(GO_PKGS)
 
 ## migrate: run goose migrations against DATABASE_URL
 # Pinned to the goose version in go.mod so the CLI applying migrations cannot
@@ -49,3 +88,7 @@ dev:
 	@echo ""
 	@echo "Run the SPA dev server (Vite proxies API calls to :8080):"
 	@echo "  npm --prefix web run dev"
+
+## print-go-pkgs: the package list CI passes to go vet/build/test
+print-go-pkgs:
+	@echo $(GO_PKGS)

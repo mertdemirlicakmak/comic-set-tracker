@@ -12,22 +12,31 @@ and serves the React SPA.
 - Go 1.26+
 - Node 22+ / npm 10+
 - [buf](https://buf.build) 1.72+
-- Docker with Compose
+- Docker with Compose — also required by `make test`, which starts a
+  throwaway `postgres:16` container for the integration suite
+
+`sqlc` and `goose` need no local install: both are pinned and run through
+`go run` from the `Makefile`.
 
 ## Make targets
 
 | Target | What it does |
 |---|---|
-| `make generate` | `buf generate` — regenerate Go (`gen/`) and TS (`web/src/gen`) from protos |
-| `make lint` | `buf lint`, `buf format --diff`, `go vet ./...`, frontend typecheck + eslint (`data-testid` rule) |
+| `make generate` | `generate-proto` + `generate-sql` |
+| `make generate-proto` | `buf generate` — Go (`gen/`) and TS (`web/src/gen`) from the protos |
+| `make generate-sql` | `sqlc generate` — `internal/store` from `internal/store/queries` |
+| `make sqlc-diff` | fail if `internal/store` is stale relative to the queries |
+| `make lint` | `buf lint`, `buf format --diff`, the SQL clock guard, `go vet`, frontend typecheck + eslint (`data-testid` rule) |
 | `make breaking` | `buf breaking` against local `main` |
-| `make test` | `go test ./...` |
+| `make test` | `go test`, **including the Docker-backed integration suite** |
+| `make test-unit` | `go test` with `SETLIST_NO_DOCKER=1` — no Docker needed |
 | `make migrate` | goose migrations against `DATABASE_URL` (defaults to the compose db) |
 | `make up` | full stack via docker compose |
 | `make dev` | just Postgres in compose, with instructions for running api/web on the host |
 
 Generated code is **committed**; CI fails on drift. Never hand-edit anything
-under `gen/` or `web/src/gen` — change the `.proto` and run `make generate`.
+under `gen/`, `web/src/gen`, or `internal/store` (except `store.go`) — change
+the `.proto` or the `.sql` and run `make generate`.
 
 ## Running locally
 

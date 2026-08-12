@@ -75,7 +75,7 @@ message Bit {
   // Points at the live BitVersion.
   string current_version_id = 6 [(buf.validate.field).string.uuid = true];
 
-  // Complete tag set, server-populated.
+  // Complete tag set, server-populated, ordered case-folded by name.
   repeated Tag tags = 7 [(buf.validate.field).repeated.max_items = 50];
 
   google.protobuf.Timestamp created_at = 8;
@@ -170,6 +170,10 @@ message ListBitsRequest {
 }
 
 message ListBitsResponse {
+  // Most recently inserted first: descending id. Ids are UUIDv7, so this is
+  // wall-clock insertion order — which is NOT created_at order when
+  // x-test-now is in play, because created_at comes from the injected clock.
+  // page_token is an opaque base64url cursor over the same key.
   repeated Bit bits = 1 [(buf.validate.field).repeated.max_items = 200];
 
   // Empty when there are no more pages.
@@ -238,6 +242,10 @@ message CreateBitVersionRequest {
 
 message CreateBitVersionResponse {
   BitVersion bit_version = 1;
+
+  // The bit with current_version_id already pointing at bit_version, so the
+  // detail screen needs no follow-up GetBit (spec §6.6).
+  Bit bit = 2;
 }
 
 message ListBitVersionsRequest {
@@ -271,18 +279,24 @@ message DiffBitVersionsRequest {
 
 message DiffBitVersionsResponse {
   // Server-computed line diff, in document order. Empty when the bodies are
-  // identical.
+  // identical. Deliberately uncapped, unlike every other repeated field in
+  // this schema: a 20000-character body can legitimately produce hundreds of
+  // hunks, and a cap the server cannot honor would be a lie. Do not "fix".
   repeated DiffHunk hunks = 1;
 }
 
 // DiffHunk is one contiguous region of change in a line diff.
 message DiffHunk {
-  // 1-based first line of the hunk in the from-version body.
+  // 1-based first line of the hunk in the from-version body. 1 when the
+  // from-version body is empty (there is no line 0).
   int32 from_start_line = 1 [(buf.validate.field).int32.gte = 1];
 
-  // 1-based first line of the hunk in the to-version body.
+  // 1-based first line of the hunk in the to-version body. 1 when the
+  // to-version body is empty.
   int32 to_start_line = 2 [(buf.validate.field).int32.gte = 1];
 
+  // Interleaved context/added/removed lines. Uncapped for the same reason as
+  // DiffBitVersionsResponse.hunks.
   repeated DiffLine lines = 3;
 }
 

@@ -61,6 +61,8 @@ message ListTagsRequest {
 }
 
 message ListTagsResponse {
+  // Ordered case-folded by name (lower(name) ascending), the autocomplete
+  // order.
   repeated Tag tags = 1 [(buf.validate.field).repeated.max_items = 200];
 
   // Empty when there are no more pages.

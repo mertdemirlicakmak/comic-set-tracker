@@ -155,7 +155,9 @@ func (x *ListTagsRequest) GetQuery() string {
 
 type ListTagsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Tags  []*Tag                 `protobuf:"bytes,1,rep,name=tags,proto3" json:"tags,omitempty"`
+	// Ordered case-folded by name (lower(name) ascending), the autocomplete
+	// order.
+	Tags []*Tag `protobuf:"bytes,1,rep,name=tags,proto3" json:"tags,omitempty"`
 	// Empty when there are no more pages.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields

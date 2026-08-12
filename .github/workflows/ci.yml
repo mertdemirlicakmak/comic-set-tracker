@@ -23,6 +23,10 @@ jobs:
           setup_only: true
           version: 1.72.0
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
       - name: Lint protos
         run: buf lint
 
@@ -32,12 +36,15 @@ jobs:
       - name: Regenerate code
         run: buf generate
 
+      - name: Regenerate SQL codegen
+        run: make generate-sql
+
       - name: Codegen drift check
-        # git add -N makes files buf generate created (not just modified)
+        # git add -N makes files the generators created (not just modified)
         # visible to git diff, so brand-new uncommitted output also fails.
         run: |
-          git add -N gen web/src/gen
-          git diff --exit-code -- gen web/src/gen
+          git add -N gen web/src/gen internal/store
+          git diff --exit-code -- gen web/src/gen internal/store
 
       - name: Breaking-change check against base branch
         # Only meaningful on PRs (a push to main has no base to compare to).
@@ -63,9 +70,26 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - run: go vet ./...
-      - run: go build ./...
-      - run: go test ./...
+      - run: go vet $(make -s print-go-pkgs)
+      - run: go build $(make -s print-go-pkgs)
+
+      # Cheaper here than inside the test job: a stale internal/store fails
+      # before a container is ever started.
+      - name: SQL codegen drift check
+        run: make sqlc-diff
+
+      # Pull explicitly so a slow registry shows up as its own step rather
+      # than as a mysterious testcontainers timeout.
+      - name: Pre-pull Postgres image
+        run: docker pull postgres:16
+
+      # SETLIST_NO_DOCKER is deliberately NOT set: the fixture refuses to skip
+      # when CI is set, so a broken Docker fails the job instead of quietly
+      # passing an empty integration suite.
+      - name: Test
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: "true"
+        run: go test -race -count=1 -timeout=15m $(make -s print-go-pkgs)
 
   frontend:
     runs-on: ubuntu-latest

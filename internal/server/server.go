@@ -15,6 +15,8 @@ import (
 	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/test/v1/testv1connect"
 	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/v1/setlistv1connect"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/config"
+	"github.com/mertdemirlicakmak/comic-set-tracker/internal/rpc"
+	"github.com/mertdemirlicakmak/comic-set-tracker/internal/store"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/webui"
 )
 
@@ -33,12 +35,34 @@ type Options struct {
 // protovalidate interceptor, stubbed as Unimplemented for milestone 0),
 // health probes, SPA fallback, all wrapped by the middleware chain.
 func New(opts Options) http.Handler {
-	interceptors := connect.WithInterceptors(validate.NewInterceptor())
+	interceptors := connect.WithInterceptors(
+		// Outermost: connect's chain reverses the slice, so this sees every
+		// error, protovalidate's included.
+		errorLogInterceptor(opts.Logger),
+		validate.NewInterceptor(),
+	)
+
+	// The built services need the database. Without a pool — the unit tests
+	// that exercise routing, auth, the clock and validation only — they stay
+	// Unimplemented rather than panicking on a nil pool. Unreachable in
+	// production: cmd/server exits when db.NewPool fails.
+	var (
+		bitSvc     setlistv1connect.BitServiceHandler     = setlistv1connect.UnimplementedBitServiceHandler{}
+		tagSvc     setlistv1connect.TagServiceHandler     = setlistv1connect.UnimplementedTagServiceHandler{}
+		setlistSvc setlistv1connect.SetlistServiceHandler = setlistv1connect.UnimplementedSetlistServiceHandler{}
+	)
+	if opts.Pool != nil {
+		st := store.NewStore(opts.Pool)
+		bitSvc, tagSvc = rpc.NewBitService(st), rpc.NewTagService(st)
+		setlistSvc = rpc.NewSetlistService(st)
+	} else {
+		opts.Logger.Warn("no database pool: BitService, TagService and SetlistService are unimplemented")
+	}
 
 	mux := http.NewServeMux()
-	mux.Handle(setlistv1connect.NewBitServiceHandler(&bitService{}, interceptors))
-	mux.Handle(setlistv1connect.NewSetlistServiceHandler(&setlistService{}, interceptors))
-	mux.Handle(setlistv1connect.NewTagServiceHandler(&tagService{}, interceptors))
+	mux.Handle(setlistv1connect.NewBitServiceHandler(bitSvc, interceptors))
+	mux.Handle(setlistv1connect.NewSetlistServiceHandler(setlistSvc, interceptors))
+	mux.Handle(setlistv1connect.NewTagServiceHandler(tagSvc, interceptors))
 	mux.Handle(setlistv1connect.NewVenueServiceHandler(&venueService{}, interceptors))
 	mux.Handle(setlistv1connect.NewShowServiceHandler(&showService{}, interceptors))
 

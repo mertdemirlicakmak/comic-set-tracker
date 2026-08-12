@@ -1,11 +1,17 @@
 @import "tailwindcss";
 
 /*
- * Setlist — milestone 0 shell.
+ * Setlist — the house palette.
  *
- * Palette: a comedy club at load-in. House lights off (warm near-black
- * inks), one tungsten work light on (the amber accent). Green and red are
- * reserved for probe states only — never decoration.
+ * A comedy club at load-in. House lights off (warm near-black inks), one
+ * tungsten work light on (the amber accent).
+ *
+ * Two reserved pairs, and they never trade places:
+ *   ok / alarm  — SYSTEM state. Probes only: /readyz, RPC failures.
+ *   add / del   — CONTENT change. The version diff only.
+ * The hues are deliberately far apart (ok is warm green, add is teal; alarm
+ * is orange-red, del is rose) so a deleted line never reads as a fault the
+ * user has to fix. Neither pair is ever decoration.
  */
 @theme {
   --color-ink-950: #110f13;
@@ -23,6 +29,12 @@
 
   --color-ok-400: #7fbf8e;
   --color-alarm-400: #d96a5b;
+
+  /* Diff semantics. Text at full value, row fill at /10, always paired with a
+     +/- glyph so the diff survives greyscale and colour-blindness. Contrast
+     on --color-ink-950: add 8.0:1, del 5.0:1 — both clear 4.5:1. */
+  --color-add-400: #5fb98f;
+  --color-del-400: #c8637f;
 
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial,

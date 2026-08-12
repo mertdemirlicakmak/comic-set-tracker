@@ -1,19 +1,15 @@
-import { Code, ConnectError, createClient } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { BitService } from "../gen/setlist/v1/bit_pb";
 import type { ListBitsResponse } from "../gen/setlist/v1/bit_pb";
-import { transport } from "../lib/transport";
+import { bitClient } from "../lib/clients";
 
-const bitClient = createClient(BitService, transport);
-
-type LampTone = "waiting" | "good" | "wired" | "bad";
+type LampTone = "waiting" | "good" | "bad";
 
 const lampClass: Record<LampTone, string> = {
   waiting: "bg-fog-400 animate-pulse motion-reduce:animate-none",
   good: "bg-ok-400",
-  wired: "bg-tungsten-400",
   bad: "bg-alarm-400",
 };
 
@@ -24,9 +20,10 @@ interface ReadyzResult {
 }
 
 // Pre-show line check: one channel per probe. (a) /readyz over plain HTTP,
-// (b) BitService.ListBits through the generated Connect client — at
-// milestone 0 the expected answer is `unimplemented`, which proves the
-// route, auth, and codec end-to-end. Wired, not built.
+// (b) BitService.ListBits through the generated Connect client. Between them
+// they prove the proxy, the bearer token, the codec and the database from
+// inside the browser — which is the first thing to open when the deployed app
+// misbehaves on a phone, and the reason this survived milestone 1.
 export function StatusPanel() {
   const readyz = useQuery({
     queryKey: ["readyz"],
@@ -178,31 +175,6 @@ function RpcReadout({ query }: { query: UseQueryResult<ListBitsResponse> }) {
 
   const err = ConnectError.from(query.error);
   const codeName = Code[err.code];
-
-  // The milestone-0 answer: the call left the browser, carried the token,
-  // hit the stub handler, and came back as a typed Connect error. That is
-  // the whole path working — frame it as wiring proved, not failure.
-  if (err.code === Code.Unimplemented) {
-    return (
-      <div
-        data-testid="status-rpc-result"
-        className="rounded-md border border-tungsten-500/40 bg-tungsten-500/[0.06] px-3 py-2.5"
-      >
-        <p className="flex items-start gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-tungsten-300">
-          <Lamp tone="wired" />
-          <span>{codeName}</span>
-        </p>
-        <p className="mt-1.5 font-mono text-xs break-words text-fog-200">
-          {err.rawMessage}
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-fog-400">
-          Wired, not built &mdash; the request crossed the proxy, passed
-          auth, and reached the stub. This is the expected answer until
-          milestone 1.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div

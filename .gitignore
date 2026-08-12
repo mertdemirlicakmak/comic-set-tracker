@@ -14,6 +14,6 @@ web/dist/
 # OS / editor noise
 .DS_Store
 
-# NOTE: gen/ and web/src/gen are committed on purpose (CI codegen drift
-# check), and internal/webui/dist/index.html is a committed placeholder that
-# the Docker build overwrites. Do not ignore them.
+# NOTE: gen/, web/src/gen and internal/store's generated files are committed
+# on purpose (CI codegen drift check), and internal/webui/dist/index.html is a
+# committed placeholder that the Docker build overwrites. Do not ignore them.

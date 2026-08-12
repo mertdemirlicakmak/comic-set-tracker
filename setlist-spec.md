@@ -1,10 +1,27 @@
 # Setlist — Product & Technical Spec
 
 **Working name:** Setlist (rename later)
-**Version:** 0.7
+**Version:** 0.9
 **Author:** Mert
-**Status:** Milestone 0 (skeleton) built — see `STATE.md`
+**Status:** Milestone 2 (setlists) in progress — see `STATE.md`
 
+> **Changes from 0.8:** Contract decisions made while implementing milestones 1
+> and 2, promoted out of `STATE.md` per §11 — see §13's "Added in 0.9".
+> Timestamps, blank-after-trim rejection, optional-text NULLing, diff line
+> counting, and the setlist rules the builder leans on (`UpdateSetlist` bumps
+> `version`; `ReorderSetlist` accepts archived bits; `ListSetlists` carries
+> items; all sums are server-side). No direction changes.
+>
+> **Changes from 0.7:** Contract decisions made while implementing milestone 1,
+> promoted out of `STATE.md` per §11. New bits are created `draft` (§4.1);
+> archival is a visibility flag and does not freeze a bit (§4.1); `ArchiveBit`
+> is idempotent (§6.2); an unknown element of an input `tag_ids` list is
+> `invalid_argument` (§6.2); `DiffBitVersions` error mapping pinned (§6.2);
+> `CreateBitVersionResponse` embeds the updated `Bit` (§6.6); `ListBits`
+> ordering, tag ordering, and empty-optional-text semantics pinned (§6.6);
+> §6.1's error-code list gains `unauthenticated` and names the two
+> error-detail shapes. No direction changes.
+>
 > **Changes from 0.6:** Contract decisions made while implementing milestone 0,
 > promoted out of `STATE.md` per §11: civil dates ride the wire as
 > `"YYYY-MM-DD"` strings validated calendar-exactly in-schema (§4.1); response
@@ -130,6 +147,14 @@ whether §5's v2 analytics get built at all.
   stay visible. An archived bit already on a setlist stays there and still
   counts toward its duration: silently dropping it would corrupt a saved set.
   The builder flags it instead.
+- **A bit is created `draft`.** `CreateBitRequest` has no `status` field on
+  purpose: the create form is for capturing material, not classifying it.
+  Promotion to `active` or `retired` is an `UpdateBit`.
+- **Archival hides a bit; it does not freeze it.** An archived bit is still
+  readable (`GetBit`, `ListBitVersions`, `DiffBitVersions`) and still editable
+  (`UpdateBit`, `CreateBitVersion`) — it is on setlists and may legitimately
+  need a fix. v1 has no `UnarchiveBit`, so archiving is one-way until v1.5;
+  the UI must confirm before calling it.
 
 **Tag**
 - `id`, `name` (unique, case-folded), `created_at`
@@ -274,6 +299,8 @@ warn rather than paginate silently.
 - Bit detail: raw performance history list (no scoring, just the record)
 - Correct a logged show: relog replaces the show's performances (v1 refuses a
   second `LogShow` outright — §6.5)
+- `UnarchiveBit`, alongside the tag management screen — v1 archival is
+  one-way (§4.1, decision 30)
 
 ### v2 — **gated on the logging habit surviving 6 weeks**
 - Derived metrics (§4.4) and library sort/filter by them
@@ -309,8 +336,13 @@ unchanged — they were always more natural as RPC than as REST.
 - Timestamps are `google.protobuf.Timestamp`.
 - Optional scalars use `optional` (explicit presence), not sentinel values.
 - Enums are prefixed and start at `_UNSPECIFIED = 0`, per Buf lint defaults.
-- Errors are Connect codes (`invalid_argument`, `not_found`, `failed_precondition`,
-  `already_exists`) with `ErrorDetail` messages carrying field paths.
+- Errors are Connect codes (`invalid_argument`, `not_found`,
+  `failed_precondition`, `already_exists`, `unauthenticated`) carrying error
+  details. Two detail shapes exist and both carry the same field-path form:
+  **schema** violations carry `buf.validate.Violations` (emitted by the
+  protovalidate interceptor before any handler runs); **semantic** violations
+  carry `setlist.v1.ErrorDetail`. Clients that want a field path must read
+  both.
 - Validation rules are declared in the proto via **protovalidate**, not written
   by hand in handlers.
 - Pagination follows the AIP-158 shape: `page_size` / `page_token` in the
@@ -386,6 +418,22 @@ Three notes on the surface above:
   the server, a rendering behavior everywhere else.
 - **`CreateBit` takes the initial `body` and creates `BitVersion` 1**, so
   §3.1's create-with-body flow is one RPC, not two.
+- **`ArchiveBit` is idempotent.** A second call returns the bit with its
+  *original* `archived_at`, not a fresh stamp and not `failed_precondition`:
+  `idempotency_key` is unenforced in v1, so a retried archive must be safe,
+  and re-stamping silently rewrites the archival date.
+- **An unknown element of an input `tag_ids` list is `invalid_argument`**,
+  with `ErrorDetail.field` naming the offending index (`tag_ids[2]`).
+  `not_found` is reserved for the RPC's addressed resource. A `tag_id` in
+  `ListBits`' *filter* that does not exist is likewise `invalid_argument` — a
+  typo returning an empty page is a bad debugging surface.
+- **`DiffBitVersions` error mapping.** Unknown `bit_id` → `not_found`
+  (`bit_id`). A version id that exists nowhere → `not_found`
+  (`from_version_id`, checked before `to_version_id`). A version that exists
+  but belongs to another bit → `invalid_argument` on the same field.
+  `from_version_id == to_version_id` is legal and returns zero hunks — the
+  version picker transits through it on first paint. Direction is
+  unconstrained: a reversed pair returns a reversed diff.
 
 ### 6.3 What is *not* Connect
 
@@ -461,6 +509,20 @@ Pinned during milestone 0 so the frontend stays a renderer (§4.3):
 - Positions are 1-based everywhere. `Setlist.version` starts at 1.
 - `idempotency_key` is schema-required (`min_len 1`) only on `LogShow`,
   matching §6.1's enforcement scope; elsewhere it may be empty.
+- `CreateBitVersionResponse` embeds the updated `Bit` alongside the new
+  `BitVersion`, so the detail screen needs no follow-up `GetBit` after
+  `current_version_id` moves.
+- `ListBits` returns **most recently inserted first: descending `id`**. Ids
+  are UUIDv7, so this is wall-clock insertion order — which is *not*
+  `created_at` order when `x-test-now` is in play, because `created_at` comes
+  from the injected clock. `page_token` is an opaque base64url cursor over the
+  same key; it is not a number and carries no filter state.
+- Tag lists are ordered case-folded by name (`lower(name)` ascending)
+  everywhere: `Bit.tags` and `ListTagsResponse.tags`.
+- An `optional` text field that arrives present-but-empty is stored as SQL
+  NULL and comes back **unset**, never as a present empty string. This is the
+  same rule for `Bit.premise` (whose empty string is documented as "clears the
+  premise") and `BitVersion.note`, on create and on update alike.
 
 ---
 
@@ -767,6 +829,63 @@ Overrule any of these:
     day they happened.
 29. **Nightly off-box backups, restore drill before deploy.** The database is
     the only copy of the material.
+
+### Added in 0.8
+
+30. **Archival is one-way in v1.** No `UnarchiveBit` — the RPC list in §6.2 is
+    frozen, and a restore view would need the RPC *and* a way to list only
+    archived bits (`include_archived` widens to *all* bits, it does not
+    narrow). Mitigated by a two-step confirm that says so. Moves to v1.5.
+31. **`page_token` carries no filter state.** Changing `status` / `tag_ids` /
+    `include_archived` mid-pagination resumes the keyset past the cursor under
+    the new filter — well-defined, if surprising. Binding the filter set in is
+    complexity a single-user app does not need; the token's `/1` kind suffix
+    is the upgrade path if milestone 8 ever wants `invalid_argument` here.
+32. **A reversed diff is legal.** "What did the rewrite change?" and "undo
+    preview" are one RPC with swapped arguments; rejecting the reversed pair
+    would take a CEL rule on the request, not a handler check.
+
+### Added in 0.9 — settled while building milestones 1 and 2
+
+33. **`uuid.NewV7()` reads the wall clock, not `internal/clock`.** Second
+    sanctioned exception alongside the logging middleware's duration
+    measurement: an identifier is not domain time, and ids derived from a
+    frozen `x-test-now` would tie and collapse the keyset ordering every list
+    depends on. Corollary: never assert list order against `created_at`
+    values a test set.
+34. **Blank-after-trimming is rejected by handlers.** protovalidate's
+    `min_len 1` passes `"   "`, which would otherwise be stored and returned
+    in violation of the same rule on the response. Applies to bit titles, tag
+    names and setlist names.
+35. **Optional text that trims to empty is stored NULL** — `premise`, a
+    version `note`, a setlist item's note. It comes back unset rather than
+    present-but-empty, so the two spellings of "no text" are one value.
+36. **Diff line counting: one trailing newline terminates the last line**
+    rather than starting an empty one, and `""` is zero lines. Bodies
+    differing only by a trailing newline therefore diff as identical —
+    `DiffLine` has no "\ No newline" marker, so the difference is not
+    expressible on the wire. Context is fixed at 3 lines.
+37. **All sums are computed server-side and rendered, never recomputed by the
+    frontend** (§4.3 made concrete). A setlist's `estimated_duration_sec` is
+    derived from the items already loaded, so the wire total can never
+    disagree with the rows printed under it — and the builder's meter lags a
+    save rather than showing a number the server has not blessed.
+38. **`ListSetlists` populates `items` on list rows.** setlist.proto permits
+    omitting them, but `Setlist` carries no item-count field, so omitting
+    them would leave the list screen unable to say how big a set is. One
+    batch query per page; not an N+1.
+39. **`UpdateSetlist` bumps `version` too.** A rename landing between a
+    client's `GetSetlist` and its `ReorderSetlist` correctly invalidates the
+    reorder: name and items are one optimistic-concurrency unit, not two.
+40. **`ReorderSetlist` accepts archived bits.** It must — the call is a full
+    replace, so rejecting them would make the first drag on a set containing
+    an archived bit impossible to save. The picker is where archived bits are
+    hidden (decision 24); the wire is not.
+41. **Response validation runs client-side in the test harness only.**
+    Turning it on in the server would make the environment the E2E repo
+    drives behave differently from the shipped image.
+42. **Integration tests carry no build tag.** `make test` and CI both run
+    them; `SETLIST_NO_DOCKER=1` skips locally and is refused when `CI` is set.
 
 ---
 

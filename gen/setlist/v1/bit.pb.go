@@ -150,7 +150,7 @@ type Bit struct {
 	Status BitStatus `protobuf:"varint,5,opt,name=status,proto3,enum=setlist.v1.BitStatus" json:"status,omitempty"`
 	// Points at the live BitVersion.
 	CurrentVersionId string `protobuf:"bytes,6,opt,name=current_version_id,json=currentVersionId,proto3" json:"current_version_id,omitempty"`
-	// Complete tag set, server-populated.
+	// Complete tag set, server-populated, ordered case-folded by name.
 	Tags      []*Tag                 `protobuf:"bytes,7,rep,name=tags,proto3" json:"tags,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Set when the bit is archived (soft delete). Unset if not archived.
@@ -652,7 +652,11 @@ func (x *ListBitsRequest) GetIncludeArchived() bool {
 
 type ListBitsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Bits  []*Bit                 `protobuf:"bytes,1,rep,name=bits,proto3" json:"bits,omitempty"`
+	// Most recently inserted first: descending id. Ids are UUIDv7, so this is
+	// wall-clock insertion order — which is NOT created_at order when
+	// x-test-now is in play, because created_at comes from the injected clock.
+	// page_token is an opaque base64url cursor over the same key.
+	Bits []*Bit `protobuf:"bytes,1,rep,name=bits,proto3" json:"bits,omitempty"`
 	// Empty when there are no more pages.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1011,8 +1015,11 @@ func (x *CreateBitVersionRequest) GetIdempotencyKey() string {
 }
 
 type CreateBitVersionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	BitVersion    *BitVersion            `protobuf:"bytes,1,opt,name=bit_version,json=bitVersion,proto3" json:"bit_version,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	BitVersion *BitVersion            `protobuf:"bytes,1,opt,name=bit_version,json=bitVersion,proto3" json:"bit_version,omitempty"`
+	// The bit with current_version_id already pointing at bit_version, so the
+	// detail screen needs no follow-up GetBit (spec §6.6).
+	Bit           *Bit `protobuf:"bytes,2,opt,name=bit,proto3" json:"bit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1050,6 +1057,13 @@ func (*CreateBitVersionResponse) Descriptor() ([]byte, []int) {
 func (x *CreateBitVersionResponse) GetBitVersion() *BitVersion {
 	if x != nil {
 		return x.BitVersion
+	}
+	return nil
+}
+
+func (x *CreateBitVersionResponse) GetBit() *Bit {
+	if x != nil {
+		return x.Bit
 	}
 	return nil
 }
@@ -1233,7 +1247,9 @@ func (x *DiffBitVersionsRequest) GetToVersionId() string {
 type DiffBitVersionsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Server-computed line diff, in document order. Empty when the bodies are
-	// identical.
+	// identical. Deliberately uncapped, unlike every other repeated field in
+	// this schema: a 20000-character body can legitimately produce hundreds of
+	// hunks, and a cap the server cannot honor would be a lie. Do not "fix".
 	Hunks         []*DiffHunk `protobuf:"bytes,1,rep,name=hunks,proto3" json:"hunks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1279,10 +1295,14 @@ func (x *DiffBitVersionsResponse) GetHunks() []*DiffHunk {
 // DiffHunk is one contiguous region of change in a line diff.
 type DiffHunk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 1-based first line of the hunk in the from-version body.
+	// 1-based first line of the hunk in the from-version body. 1 when the
+	// from-version body is empty (there is no line 0).
 	FromStartLine int32 `protobuf:"varint,1,opt,name=from_start_line,json=fromStartLine,proto3" json:"from_start_line,omitempty"`
-	// 1-based first line of the hunk in the to-version body.
-	ToStartLine   int32       `protobuf:"varint,2,opt,name=to_start_line,json=toStartLine,proto3" json:"to_start_line,omitempty"`
+	// 1-based first line of the hunk in the to-version body. 1 when the
+	// to-version body is empty.
+	ToStartLine int32 `protobuf:"varint,2,opt,name=to_start_line,json=toStartLine,proto3" json:"to_start_line,omitempty"`
+	// Interleaved context/added/removed lines. Uncapped for the same reason as
+	// DiffBitVersionsResponse.hunks.
 	Lines         []*DiffLine `protobuf:"bytes,3,rep,name=lines,proto3" json:"lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1598,10 +1618,11 @@ const file_setlist_v1_bit_proto_rawDesc = "" +
 	"\x04body\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x18\xa0\x9c\x01R\x04body\x12!\n" +
 	"\x04note\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\xe8\aH\x00R\x04note\x88\x01\x01\x120\n" +
 	"\x0fidempotency_key\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\x0eidempotencyKeyB\a\n" +
-	"\x05_note\"S\n" +
+	"\x05_note\"v\n" +
 	"\x18CreateBitVersionResponse\x127\n" +
 	"\vbit_version\x18\x01 \x01(\v2\x16.setlist.v1.BitVersionR\n" +
-	"bitVersion\"\x8b\x01\n" +
+	"bitVersion\x12!\n" +
+	"\x03bit\x18\x02 \x01(\v2\x0f.setlist.v1.BitR\x03bit\"\x8b\x01\n" +
 	"\x16ListBitVersionsRequest\x12\x1f\n" +
 	"\x06bit_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x05bitId\x12'\n" +
 	"\tpage_size\x18\x02 \x01(\x05B\n" +
@@ -1718,34 +1739,35 @@ var file_setlist_v1_bit_proto_depIdxs = []int32{
 	2,  // 11: setlist.v1.UpdateBitResponse.bit:type_name -> setlist.v1.Bit
 	2,  // 12: setlist.v1.ArchiveBitResponse.bit:type_name -> setlist.v1.Bit
 	3,  // 13: setlist.v1.CreateBitVersionResponse.bit_version:type_name -> setlist.v1.BitVersion
-	3,  // 14: setlist.v1.ListBitVersionsResponse.bit_versions:type_name -> setlist.v1.BitVersion
-	20, // 15: setlist.v1.DiffBitVersionsResponse.hunks:type_name -> setlist.v1.DiffHunk
-	21, // 16: setlist.v1.DiffHunk.lines:type_name -> setlist.v1.DiffLine
-	1,  // 17: setlist.v1.DiffLine.type:type_name -> setlist.v1.DiffLineType
-	26, // 18: setlist.v1.ListBitPerformancesResponse.performances:type_name -> setlist.v1.Performance
-	4,  // 19: setlist.v1.BitService.CreateBit:input_type -> setlist.v1.CreateBitRequest
-	6,  // 20: setlist.v1.BitService.GetBit:input_type -> setlist.v1.GetBitRequest
-	8,  // 21: setlist.v1.BitService.ListBits:input_type -> setlist.v1.ListBitsRequest
-	10, // 22: setlist.v1.BitService.UpdateBit:input_type -> setlist.v1.UpdateBitRequest
-	12, // 23: setlist.v1.BitService.ArchiveBit:input_type -> setlist.v1.ArchiveBitRequest
-	14, // 24: setlist.v1.BitService.CreateBitVersion:input_type -> setlist.v1.CreateBitVersionRequest
-	16, // 25: setlist.v1.BitService.ListBitVersions:input_type -> setlist.v1.ListBitVersionsRequest
-	18, // 26: setlist.v1.BitService.DiffBitVersions:input_type -> setlist.v1.DiffBitVersionsRequest
-	22, // 27: setlist.v1.BitService.ListBitPerformances:input_type -> setlist.v1.ListBitPerformancesRequest
-	5,  // 28: setlist.v1.BitService.CreateBit:output_type -> setlist.v1.CreateBitResponse
-	7,  // 29: setlist.v1.BitService.GetBit:output_type -> setlist.v1.GetBitResponse
-	9,  // 30: setlist.v1.BitService.ListBits:output_type -> setlist.v1.ListBitsResponse
-	11, // 31: setlist.v1.BitService.UpdateBit:output_type -> setlist.v1.UpdateBitResponse
-	13, // 32: setlist.v1.BitService.ArchiveBit:output_type -> setlist.v1.ArchiveBitResponse
-	15, // 33: setlist.v1.BitService.CreateBitVersion:output_type -> setlist.v1.CreateBitVersionResponse
-	17, // 34: setlist.v1.BitService.ListBitVersions:output_type -> setlist.v1.ListBitVersionsResponse
-	19, // 35: setlist.v1.BitService.DiffBitVersions:output_type -> setlist.v1.DiffBitVersionsResponse
-	23, // 36: setlist.v1.BitService.ListBitPerformances:output_type -> setlist.v1.ListBitPerformancesResponse
-	28, // [28:37] is the sub-list for method output_type
-	19, // [19:28] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	2,  // 14: setlist.v1.CreateBitVersionResponse.bit:type_name -> setlist.v1.Bit
+	3,  // 15: setlist.v1.ListBitVersionsResponse.bit_versions:type_name -> setlist.v1.BitVersion
+	20, // 16: setlist.v1.DiffBitVersionsResponse.hunks:type_name -> setlist.v1.DiffHunk
+	21, // 17: setlist.v1.DiffHunk.lines:type_name -> setlist.v1.DiffLine
+	1,  // 18: setlist.v1.DiffLine.type:type_name -> setlist.v1.DiffLineType
+	26, // 19: setlist.v1.ListBitPerformancesResponse.performances:type_name -> setlist.v1.Performance
+	4,  // 20: setlist.v1.BitService.CreateBit:input_type -> setlist.v1.CreateBitRequest
+	6,  // 21: setlist.v1.BitService.GetBit:input_type -> setlist.v1.GetBitRequest
+	8,  // 22: setlist.v1.BitService.ListBits:input_type -> setlist.v1.ListBitsRequest
+	10, // 23: setlist.v1.BitService.UpdateBit:input_type -> setlist.v1.UpdateBitRequest
+	12, // 24: setlist.v1.BitService.ArchiveBit:input_type -> setlist.v1.ArchiveBitRequest
+	14, // 25: setlist.v1.BitService.CreateBitVersion:input_type -> setlist.v1.CreateBitVersionRequest
+	16, // 26: setlist.v1.BitService.ListBitVersions:input_type -> setlist.v1.ListBitVersionsRequest
+	18, // 27: setlist.v1.BitService.DiffBitVersions:input_type -> setlist.v1.DiffBitVersionsRequest
+	22, // 28: setlist.v1.BitService.ListBitPerformances:input_type -> setlist.v1.ListBitPerformancesRequest
+	5,  // 29: setlist.v1.BitService.CreateBit:output_type -> setlist.v1.CreateBitResponse
+	7,  // 30: setlist.v1.BitService.GetBit:output_type -> setlist.v1.GetBitResponse
+	9,  // 31: setlist.v1.BitService.ListBits:output_type -> setlist.v1.ListBitsResponse
+	11, // 32: setlist.v1.BitService.UpdateBit:output_type -> setlist.v1.UpdateBitResponse
+	13, // 33: setlist.v1.BitService.ArchiveBit:output_type -> setlist.v1.ArchiveBitResponse
+	15, // 34: setlist.v1.BitService.CreateBitVersion:output_type -> setlist.v1.CreateBitVersionResponse
+	17, // 35: setlist.v1.BitService.ListBitVersions:output_type -> setlist.v1.ListBitVersionsResponse
+	19, // 36: setlist.v1.BitService.DiffBitVersions:output_type -> setlist.v1.DiffBitVersionsResponse
+	23, // 37: setlist.v1.BitService.ListBitPerformances:output_type -> setlist.v1.ListBitPerformancesResponse
+	29, // [29:38] is the sub-list for method output_type
+	20, // [20:29] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_setlist_v1_bit_proto_init() }
