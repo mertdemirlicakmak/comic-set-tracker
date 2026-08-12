@@ -5,39 +5,44 @@ delete what is no longer true._
 
 ## Current milestone
 
-**6 — Deploy.** Done when: running in the homelab, reachable from phone.
-Milestones 0–3 are done. **5 (Shows) is deliberately deferred until after 6**
-— getting the taping-useful half onto a phone is what makes milestone 4's
-stage test real, so the order is 3 → 6 → 4 → 5 → 7.
+**5 — Shows.** Done when: show CRUD plus the minimal mobile log flow.
+The backend half is done and committed; **the log flow UI is not built**.
 
-Three things gate the deploy. The first is now done:
+Order is back to the spec's — 5 → 6 → 4 → 7. Milestone 4's stage test wants
+the app on a phone, which wants the deploy, so 4 follows 6 rather than
+preceding it.
 
-1. ~~Auth gated `GET /`, so a cold browser got a raw 401.~~ Fixed: non-API
-   `GET`/`HEAD` serve the SPA, everything carrying material stays gated
-   (spec §8.3). Verified against the real container, not the dev server.
+The done-condition here is a HUMAN one (spec §7.2) and cannot be asserted
+from this machine: an 8-bit set logged in under 60 seconds, one-handed, at
+375px, ≤2 taps from the app root. Build to the constraints, then time it.
+
+## Mid-flight
+
+Backend committed at `408b254`: VenueService, ShowService, LogShow, migration
+0004, and the tests. `make lint`, `make test`, `-race`, `sqlc-diff`,
+`breaking` and the down/up migration round-trip are green. Protos were
+untouched — milestone 0 defined all of this.
+
+Not started: the frontend for venues, shows and the log flow.
+
+`milestone-1-bits` lags `main` and can be deleted.
+
+## Milestone 6 — the deploy gates
+
+Two of the three are still open. Recorded here because they are the reason
+milestone 6 cannot start on demand:
+
+1. ~~Auth gated `GET /`, so a cold browser got a raw 401.~~ Fixed at
+   `49e87e9`, verified against the real container.
 2. **Nothing publishes an image.** CI runs `docker build .` and discards it,
    so there is no artifact to pull. Needs a GHCR push tagged by commit SHA —
    spec §9 deferred this to milestone 8; deploying moves it forward.
 3. **No backup, and no restore drill.** Spec §12 and decision 29 make a
-   restore drill an explicit precondition for this milestone.
+   restore drill an explicit precondition.
 
-Not yet decided: how the phone reaches it. Recommendation on the table is a
-tailnet rather than public ingress — v1 auth is one static bearer token, and
-spec §8.3 is candid that real auth is v1.5.
-
-## Mid-flight
-
-`main` is pushed and matches `origin/main` through milestone 3. The **auth
-exemption is written but not committed**: `internal/server/middleware.go`,
-its tests, and the §8.3 edit. `make lint`, `make test` and `-race` are green,
-and it was verified against the rebuilt container rather than the dev server —
-cold `GET /` and deep links serve the SPA, `setlist.v1.*` and `/export` are
-401 on every method, and both still work with the token.
-
-`milestone-1-bits` lags `main` and can be deleted.
-
-Nothing on the deploy itself has started: no manifests, no registry push, no
-backup script.
+Undecided: how the phone reaches it. Recommendation on the table is a tailnet
+rather than public ingress — v1 auth is one static bearer token, and spec §8.3
+is candid that real auth is v1.5.
 
 ## Known broken / deferred
 
