@@ -11,6 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/test/v1/testv1connect"
+	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/v1/setlistv1connect"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/clock"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/config"
 )
@@ -164,11 +166,47 @@ func clockMiddleware(appEnv string, next http.Handler) http.Handler {
 	})
 }
 
-// authMiddleware enforces the single bearer token (spec §8.3). Only the
-// health probes are exempt so CI wait loops and Kubernetes need no token.
+// gatedPrefixes are the paths that carry data. They stay behind the token
+// whatever the method and whatever the SPA rule below says.
+//
+// Built from the generated service names rather than typed out, so renaming a
+// service in the proto cannot silently unguard it — the constant moves with
+// the rename or the build fails.
+var gatedPrefixes = []string{
+	"/" + setlistv1connect.BitServiceName + "/",
+	"/" + setlistv1connect.SetlistServiceName + "/",
+	"/" + setlistv1connect.TagServiceName + "/",
+	"/" + setlistv1connect.VenueServiceName + "/",
+	"/" + setlistv1connect.ShowServiceName + "/",
+	// Registered only when APP_ENV=test, but listed unconditionally: a path
+	// that is gated in one environment and absent in another is easier to
+	// reason about than one whose protection depends on configuration.
+	"/" + testv1connect.TestServiceName + "/",
+	// The one GET that must stay gated. It is a binary download a browser
+	// follows as a top-level navigation, and it is the whole setlist.
+	exportPrefix,
+}
+
+// exportPrefix is the PDF export's namespace (spec §6.3). Paired with the
+// routes registered in New — a route added under here is gated by default,
+// which is the right way round.
+const exportPrefix = "/export/"
+
+// authMiddleware enforces the single bearer token (spec §8.3).
+//
+// Two kinds of request are served without one, and the split is the point.
+// The health probes, so Kubernetes probes and CI wait loops need no token.
+// And plain GETs of anything that is not in gatedPrefixes — which is the SPA
+// bundle and its assets.
+//
+// That second exemption is not a relaxation, it is what makes the app usable
+// at all. TokenGate — the screen that ASKS for the token — ships inside the
+// bundle, so gating the bundle means a cold browser gets a raw 401 with no
+// way to recover, and every deep link is a dead end. The bundle is static
+// JavaScript; every byte of material stays behind the token above.
 func authMiddleware(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		if !needsToken(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -183,4 +221,35 @@ func authMiddleware(token string, next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// needsToken decides whether a request is gated. Default-deny: anything not
+// positively recognised as a health probe or a read of the SPA needs a token.
+func needsToken(r *http.Request) bool {
+	if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		return false
+	}
+
+	// Only reads are ever exempt. Every Connect RPC is a POST, so this alone
+	// gates the whole API even before the prefix check — and it keeps gating
+	// it if a future RPC is marked side-effect-free and becomes GET-able,
+	// because the prefix check below is what catches that.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return true
+	}
+
+	for _, prefix := range gatedPrefixes {
+		if underPrefix(r.URL.Path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// underPrefix reports whether path is prefix or sits beneath it. The
+// extension-less form is included because ServeMux redirects "/export" to
+// "/export/" — treating only the slashed form as gated would leave the
+// redirect itself outside the token, which is a distinction with no purpose.
+func underPrefix(path, prefix string) bool {
+	return path == strings.TrimSuffix(prefix, "/") || strings.HasPrefix(path, prefix)
 }

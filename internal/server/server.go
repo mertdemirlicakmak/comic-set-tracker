@@ -94,7 +94,7 @@ func New(opts Options) http.Handler {
 	// server it is talking to — gets index.html with a 200, which a browser
 	// happily saves as a .pdf that will not open. The more specific pattern
 	// above still wins for the real route.
-	mux.HandleFunc("GET /export/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET "+exportPrefix, func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 	})
 

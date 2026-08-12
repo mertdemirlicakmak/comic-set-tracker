@@ -5,42 +5,42 @@ delete what is no longer true._
 
 ## Current milestone
 
-**3 — Export.** Done when: a print-ready PDF of a setlist. **The
-done-condition is met**, as are milestones 1's and 2's. Next is milestone 4,
-which is not a coding task: build one setlist in the app and take it on stage.
-It is the first real gate (spec §10).
+**6 — Deploy.** Done when: running in the homelab, reachable from phone.
+Milestones 0–3 are done. **5 (Shows) is deliberately deferred until after 6**
+— getting the taping-useful half onto a phone is what makes milestone 4's
+stage test real, so the order is 3 → 6 → 4 → 5 → 7.
+
+Three things gate the deploy. The first is now done:
+
+1. ~~Auth gated `GET /`, so a cold browser got a raw 401.~~ Fixed: non-API
+   `GET`/`HEAD` serve the SPA, everything carrying material stays gated
+   (spec §8.3). Verified against the real container, not the dev server.
+2. **Nothing publishes an image.** CI runs `docker build .` and discards it,
+   so there is no artifact to pull. Needs a GHCR push tagged by commit SHA —
+   spec §9 deferred this to milestone 8; deploying moves it forward.
+3. **No backup, and no restore drill.** Spec §12 and decision 29 make a
+   restore drill an explicit precondition for this milestone.
+
+Not yet decided: how the phone reaches it. Recommendation on the table is a
+tailnet rather than public ingress — v1 auth is one static bearer token, and
+spec §8.3 is candid that real auth is v1.5.
 
 ## Mid-flight
 
-Milestones 0–3 are on `main`, fast-forwarded from `milestone-1-bits` (which
-now lags by this commit and can be deleted). **Nothing is pushed** — `origin`
-is still at milestone 0, so the whole of 1–3 is local only. `make lint`,
-`make test`, `make breaking` and `make sqlc-diff` are green, `-race` clean.
+`main` is pushed and matches `origin/main` through milestone 3. The **auth
+exemption is written but not committed**: `internal/server/middleware.go`,
+its tests, and the §8.3 edit. `make lint`, `make test` and `-race` are green,
+and it was verified against the rebuilt container rather than the dev server —
+cold `GET /` and deep links serve the SPA, `setlist.v1.*` and `/export` are
+401 on every method, and both still work with the token.
 
-The endpoint was driven end-to-end against a live server on a real Turkish
-setlist: both modes 200 with correct headers, and 401/400/400/404/404 for no
-token, bad mode, bad id, unknown id, wrong extension. Both PDFs were rendered
-to image and read — the beat sheet's meta line matches what `ReorderSetlist`
-returned, and ş ğ ı İ ö ç are all correct.
+`milestone-1-bits` lags `main` and can be deleted.
 
-The UI **has** now been clicked, and it found a real hole: `/export/...`
-returned `index.html` with a 200 and the browser saved it as an unopenable
-1 kB "PDF". Both halves are fixed — the whole `/export/` namespace 404s, and
-the client rejects a 200 whose content type is not a PDF. Verified through
-`make up` on :8080: `ListBits` returns rows and the download is a 22 KB PDF.
-
-`make up` now passes `--build`. It did not, and the compose api image was
-three days stale, so the app served the milestone-0 skeleton (every RPC 501)
-while the source was green. Two bug reports came out of that before the image
-was suspected.
+Nothing on the deploy itself has started: no manifests, no registry push, no
+backup script.
 
 ## Known broken / deferred
 
-- Prod serving gap: bearer auth gates `GET /` too, so a fresh browser gets a
-  raw 401 and TokenGate only renders via the Vite dev server. Every milestone
-  adds deep links to the blast radius. Exempt non-API GET paths, keeping
-  `/setlist.v1/`, `/setlist.test.v1/` and `/export` gated, **before milestone
-  6**.
 - iOS Safari has never been tested with the blob download (`saveBlob` uses an
   `<a download>` on an object URL). The phone is the whole point of milestones
   6–7 — confirm on a real handset before relying on it at a gig.

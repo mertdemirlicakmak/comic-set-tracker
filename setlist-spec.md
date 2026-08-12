@@ -669,6 +669,17 @@ fetched with the header and saved via a blob URL — never a bare `<a href>`,
 because a navigation cannot carry the header. This is a homelab app for one
 person; the token gates the door and TLS at the ingress does the rest.
 
+**What the token gates, precisely.** Everything that carries material: every
+`setlist.v1` and `setlist.test.v1` service, and `/export`, whatever the
+method. Served without a token: `/healthz`, `/readyz`, and **plain `GET`/`HEAD`
+of the SPA bundle and its assets** — necessarily, because the screen that asks
+for the token ships inside that bundle. Gating it means a cold browser gets a
+raw 401 with no way to recover and every deep link is a dead end, which is
+what confined the app to the Vite dev server before milestone 6. The bundle is
+static JavaScript and contains no material. The gated list is built from the
+generated service names, so renaming a service in the proto moves it or breaks
+the build rather than silently unguarding it.
+
 ---
 
 ## 9. Testability requirements

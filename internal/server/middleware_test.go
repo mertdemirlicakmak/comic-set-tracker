@@ -12,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/test/v1/testv1connect"
+	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/v1/setlistv1connect"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/clock"
 	"github.com/mertdemirlicakmak/comic-set-tracker/internal/config"
 )
@@ -154,6 +156,133 @@ func TestChain_AuthExemptsHealthEndpoints(t *testing.T) {
 				t.Errorf("GET %s hit the auth middleware; health endpoints must be exempt", tt.path)
 			}
 		})
+	}
+}
+
+// The SPA has to be downloadable before it can ask for a token: TokenGate
+// ships inside the bundle. Gating it means a cold browser gets a raw 401 and
+// no way to recover, which is what kept this app working only behind the Vite
+// dev server. Deep links matter as much as "/" — a phone opening a setlist
+// link lands on one.
+func TestChain_AuthServesTheSPAWithoutAToken(t *testing.T) {
+	t.Parallel()
+
+	handler := New(Options{Config: testConfig(config.EnvDev), Logger: discardLogger()})
+
+	paths := []string{
+		"/",
+		"/setlists",
+		"/setlists/019ff639-4f96-7603-a868-5f22fa60aa1d",
+		"/bits/019ff639-4f96-7603-a868-5f22fa60aa1d/versions",
+		"/assets/index-B1m_yS_s.js",
+		"/favicon.ico",
+		// Starts like the export namespace but is not under it, so it is a
+		// perfectly ordinary SPA route.
+		"/exported",
+	}
+
+	for _, path := range paths {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			t.Run(method+" "+path, func(t *testing.T) {
+				t.Parallel()
+
+				req := httptest.NewRequest(method, path, nil)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+
+				if rec.Code == http.StatusUnauthorized {
+					t.Errorf("%s %s = 401; the SPA must load before it can ask for a token", method, path)
+				}
+			})
+		}
+	}
+}
+
+// The other half: nothing that carries material may be readable without the
+// token. A GET is the case that matters — every RPC is a POST and is gated by
+// method alone, so a service missing from gatedPrefixes would show up here and
+// nowhere else, as a 200 of index.html instead of a 401.
+func TestChain_AuthGatesEverythingThatCarriesData(t *testing.T) {
+	t.Parallel()
+
+	handler := New(Options{Config: testConfig(config.EnvTest), Logger: discardLogger()})
+
+	paths := []string{
+		"/setlist.v1.BitService/ListBits",
+		"/setlist.v1.SetlistService/ListSetlists",
+		"/setlist.v1.TagService/ListTags",
+		"/setlist.v1.VenueService/ListVenues",
+		"/setlist.v1.ShowService/ListShows",
+		"/setlist.test.v1.TestService/Reset",
+		"/export/setlist/019ff639-4f96-7603-a868-5f22fa60aa1d.pdf",
+		"/export/setlist/019ff639-4f96-7603-a868-5f22fa60aa1d.pdf?mode=beats",
+		"/export/",
+		// ServeMux redirects this to "/export/"; the redirect must not be the
+		// one thing outside the token.
+		"/export",
+	}
+
+	for _, path := range paths {
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+			t.Run(method+" "+path, func(t *testing.T) {
+				t.Parallel()
+
+				req := httptest.NewRequest(method, path, nil)
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusUnauthorized {
+					t.Errorf("%s %s = %d, want 401", method, path, rec.Code)
+				}
+			})
+		}
+	}
+}
+
+// A write to an SPA path is not a read of the SPA. Only GET and HEAD are ever
+// exempt, so a POST to "/" is gated like anything else.
+func TestChain_AuthGatesWritesToSPAPaths(t *testing.T) {
+	t.Parallel()
+
+	handler := New(Options{Config: testConfig(config.EnvDev), Logger: discardLogger()})
+
+	for _, method := range []string{
+		http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
+	} {
+		t.Run(method, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequest(method, "/", nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("%s / = %d, want 401", method, rec.Code)
+			}
+		})
+	}
+}
+
+// gatedPrefixes is built from the generated service names so a proto rename
+// moves it or breaks the build. This pins the other half: that the list still
+// covers every service the mux actually registers.
+func TestGatedPrefixes_CoverEveryConnectService(t *testing.T) {
+	t.Parallel()
+
+	services := []string{
+		setlistv1connect.BitServiceName,
+		setlistv1connect.SetlistServiceName,
+		setlistv1connect.TagServiceName,
+		setlistv1connect.VenueServiceName,
+		setlistv1connect.ShowServiceName,
+		testv1connect.TestServiceName,
+	}
+
+	for _, name := range services {
+		path := "/" + name + "/SomeMethod"
+		if !needsToken(httptest.NewRequest(http.MethodGet, path, nil)) {
+			t.Errorf("GET %s is not gated; add %q to gatedPrefixes", path, "/"+name+"/")
+		}
 	}
 }
 
