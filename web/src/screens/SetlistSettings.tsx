@@ -13,6 +13,7 @@ import {
   useUpdateSetlist,
 } from "../lib/queries";
 import { LIMITS, overLimit } from "../lib/validate";
+import { SetlistExport } from "./SetlistExport";
 
 // Name, slot and template flag — everything about a setlist that is not its
 // items (spec §6.2). It lives inside the builder rather than on a screen of
@@ -113,6 +114,12 @@ export function SetlistSettings({
         >
           {duplicate.isPending ? "Copying…" : "Duplicate"}
         </button>
+
+        {/* Export lives in this bar rather than beside the duration meter
+            because everything here acts on the setlist as a whole. It takes
+            the id only: the PDF's name, its totals and its ordering are all
+            the server's (spec §4.3), so there is nothing local to pass. */}
+        <SetlistExport setlistId={setlist.id} />
 
         {!confirmingDelete && (
           <button

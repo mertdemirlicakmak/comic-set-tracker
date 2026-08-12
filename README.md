@@ -31,7 +31,7 @@ and serves the React SPA.
 | `make test` | `go test`, **including the Docker-backed integration suite** |
 | `make test-unit` | `go test` with `SETLIST_NO_DOCKER=1` — no Docker needed |
 | `make migrate` | goose migrations against `DATABASE_URL` (defaults to the compose db) |
-| `make up` | full stack via docker compose |
+| `make up` | full stack via docker compose, **rebuilding the api image** — it bakes the Go binary, so skipping the rebuild silently serves the last build |
 | `make dev` | just Postgres in compose, with instructions for running api/web on the host |
 
 Generated code is **committed**; CI fails on drift. Never hand-edit anything
@@ -62,6 +62,14 @@ make dev   # starts Postgres and prints the two commands to run
 Health checks: `curl localhost:8080/healthz` (liveness, always 200) and
 `curl localhost:8080/readyz` (readiness, pings Postgres). Everything else
 requires `Authorization: Bearer $AUTH_TOKEN`.
+
+The other plain-HTTP endpoint is the PDF export (spec §4.5) — `full` is every
+bit's body, `beats` is the one-line-per-bit stage sheet:
+
+```sh
+curl -H "Authorization: Bearer devtoken" -OJ \
+  "localhost:8080/export/setlist/$SETLIST_ID.pdf?mode=beats"
+```
 
 ## CI
 

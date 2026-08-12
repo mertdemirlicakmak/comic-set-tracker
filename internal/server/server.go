@@ -50,13 +50,17 @@ func New(opts Options) http.Handler {
 		bitSvc     setlistv1connect.BitServiceHandler     = setlistv1connect.UnimplementedBitServiceHandler{}
 		tagSvc     setlistv1connect.TagServiceHandler     = setlistv1connect.UnimplementedTagServiceHandler{}
 		setlistSvc setlistv1connect.SetlistServiceHandler = setlistv1connect.UnimplementedSetlistServiceHandler{}
+		// Plain HTTP, so there is no Unimplemented twin to fall back on: nil
+		// means the route answers 503 (see exportHandler below).
+		exportSvc http.Handler
 	)
 	if opts.Pool != nil {
 		st := store.NewStore(opts.Pool)
 		bitSvc, tagSvc = rpc.NewBitService(st), rpc.NewTagService(st)
 		setlistSvc = rpc.NewSetlistService(st)
+		exportSvc = rpc.NewExportHandler(st)
 	} else {
-		opts.Logger.Warn("no database pool: BitService, TagService and SetlistService are unimplemented")
+		opts.Logger.Warn("no database pool: BitService, TagService, SetlistService and PDF export are unimplemented")
 	}
 
 	mux := http.NewServeMux()
@@ -74,13 +78,41 @@ func New(opts Options) http.Handler {
 		))
 	}
 
-	// Plain HTTP on purpose (spec §6.3) — probes need no special client.
+	// Plain HTTP on purpose (spec §6.3) — probes need no special client, and a
+	// binary download over RPC buys nothing.
 	mux.Handle("GET /healthz", healthzHandler())
 	mux.Handle("GET /readyz", readyzHandler(opts.Pool))
+	// More specific than the "/" SPA fallback below, so ServeMux prefers it.
+	//
+	// The pattern is {file}, not {id}.pdf, because a ServeMux wildcard must be
+	// a WHOLE path segment — "{id}.pdf" is not a pattern, it panics at
+	// registration. The spec fixes the URL as /export/setlist/{id}.pdf (§6.3),
+	// so the handler splits the extension off itself.
+	mux.Handle("GET /export/setlist/{file}", exportHandler(exportSvc))
+	// Everything else under /export is a 404, NOT the SPA. Without this a
+	// mistyped export URL — or a client built against a newer route than the
+	// server it is talking to — gets index.html with a 200, which a browser
+	// happily saves as a .pdf that will not open. The more specific pattern
+	// above still wins for the real route.
+	mux.HandleFunc("GET /export/", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "not found", http.StatusNotFound)
+	})
 
 	// Everything else is the SPA: existing assets served as-is, unknown GET
 	// paths fall back to index.html.
 	mux.Handle("/", webui.Handler())
 
 	return chain(opts.Config, opts.Logger, mux)
+}
+
+// exportHandler guards the PDF route against a nil service, which is the
+// no-database case. It mirrors what /readyz reports rather than 404ing: the
+// route exists, the database behind it does not.
+func exportHandler(h http.Handler) http.Handler {
+	if h != nil {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "database not configured", http.StatusServiceUnavailable)
+	})
 }

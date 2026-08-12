@@ -74,8 +74,14 @@ migrate:
 	go run github.com/pressly/goose/v3/cmd/goose@v3.27.3 -dir migrations postgres "$(DATABASE_URL)" up
 
 ## up: full stack (db + api + web dev server) via docker compose
+# --build is load-bearing. The api image BAKES the Go binary and the embedded
+# SPA, so a plain `docker compose up` happily reuses whatever was built last —
+# and the symptom is not an error, it is the previous milestone's behaviour:
+# every RPC answering 501, or a new endpoint falling through to the SPA. Layer
+# caching makes the no-change case cheap; a stale image costs an afternoon.
+# The web container needs none of this: it bind-mounts ./web and runs Vite.
 up:
-	docker compose up
+	docker compose up --build
 
 ## dev: just the database in compose; run api and web on the host
 dev:

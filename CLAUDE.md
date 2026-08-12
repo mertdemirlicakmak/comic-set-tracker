@@ -61,7 +61,7 @@ make breaking      # buf breaking against local main
 make test          # go test — includes the Docker-backed integration suite
 make test-unit     # go test with SETLIST_NO_DOCKER=1 (no Docker needed)
 make migrate       # goose up against DATABASE_URL (CLI pinned to go.mod's goose version)
-make up            # docker compose up — db + api (embedded SPA) + Vite dev container
+make up            # docker compose up --build — db + api (embedded SPA) + Vite dev container
 make dev           # db only in compose; prints the commands to run api + web on the host
 ```
 

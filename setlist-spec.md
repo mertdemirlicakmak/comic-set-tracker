@@ -1,10 +1,16 @@
 # Setlist — Product & Technical Spec
 
 **Working name:** Setlist (rename later)
-**Version:** 0.9
+**Version:** 1.0
 **Author:** Mert
-**Status:** Milestone 2 (setlists) in progress — see `STATE.md`
+**Status:** Milestone 3 (export) done; milestone 4 is a stage test — see `STATE.md`
 
+> **Changes from 0.9:** Contract decisions made while implementing milestone 3,
+> promoted out of `STATE.md` per §11 — see §13's "Added in 1.0". The export
+> route's registered pattern, where the handler lives and why, how beat-sheet
+> overflow is announced, and the `Content-Disposition` spelling. No direction
+> changes; §4.5 and §6.3 are unchanged.
+>
 > **Changes from 0.8:** Contract decisions made while implementing milestones 1
 > and 2, promoted out of `STATE.md` per §11 — see §13's "Added in 0.9".
 > Timestamps, blank-after-trim rejection, optional-text NULLing, diff line
@@ -886,6 +892,45 @@ Overrule any of these:
     drives behave differently from the shipped image.
 42. **Integration tests carry no build tag.** `make test` and CI both run
     them; `SETLIST_NO_DOCKER=1` skips locally and is refused when `CI` is set.
+
+### Added in 1.0 — settled while building milestone 3
+
+43. **The export route is registered as `GET /export/setlist/{file}`.** A
+    `ServeMux` wildcard must be a whole path segment, so `"{id}.pdf"` is not a
+    pattern — it panics at registration. The served URL is still §6.3's
+    `/export/setlist/{id}.pdf`; the handler splits the extension itself.
+    **Nothing under `/export/` may fall through to the SPA** — the whole
+    namespace 404s instead. The fallback answers `index.html` with a 200 for
+    any GET path the mux does not know, and a browser saves that as a `.pdf`
+    that will not open, so a version-skewed client or a mistyped URL reads as
+    "the export is broken" rather than "the wiring is wrong". The client
+    checks the response `Content-Type` for the same reason: a 200 is not on
+    its own evidence of a PDF.
+44. **The export handler lives in `internal/rpc`, beside the Connect
+    services, not in `internal/server` with the other plain-HTTP handlers.**
+    Decision 37 puts every sum server-side, and `estimated_duration_sec` is
+    summed in the row→proto conversion — so the handler builds the same
+    `Setlist` message the builder renders and flattens that. A second load
+    path next to the health probes would be one refactor away from printing a
+    total the app never showed. `internal/export` itself stays free of protos,
+    HTTP and the database, which is what makes the layout testable.
+45. **Beat-sheet overflow is announced twice**: a banner at the foot of page 1
+    and an `x-setlist-export-overflow: true` response header. §4.5 requires a
+    warning rather than silent pagination but does not say where; the header
+    is what lets the app warn before the file has been opened. Overflow is a
+    beat-sheet verdict only — the full document is meant to run long.
+46. **`Content-Disposition` carries both `filename=` and `filename*=`.** The
+    material is Turkish and the bare parameter is ASCII-only, so without the
+    RFC 8187 form "Açılış Seti" saves as "A-l-Seti". A name with no ASCII at
+    all falls back to `setlist-{mode}.pdf`.
+47. **The browser downloads the PDF with `fetch` into a blob, not a link.**
+    Auth is a bearer header (§8.3) and an `<a href>` cannot carry one. The
+    filename comes from the response header rather than being rebuilt in the
+    client, so the server stays the only thing that names the file.
+48. **A bit whose `current_version_id` is unset exports with an empty body**
+    rather than failing the request. The column is nullable only because the
+    bit row is inserted before its first version, so this is unreachable —
+    but a printout missing one body beats a 500 twenty minutes before a set.
 
 ---
 
