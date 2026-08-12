@@ -11,10 +11,11 @@ Next is milestone 3 (export: print-ready PDF of a setlist).
 
 ## Mid-flight
 
-On branch `milestone-1-bits`, **nothing committed** — 59 changed/new paths
-spanning milestones 1 and 2. `make lint`, `make test`, `make breaking` and
-`make sqlc-diff` are green; regenerating protos and SQL is a no-op. 85 Go
-tests, `-race` clean, on one `postgres:16` container.
+Branch `milestone-1-bits` is at `d5f4138`, which landed both milestones in one
+commit; the working tree is clean and **not yet merged to `main` or pushed**.
+`make lint`, `make test`, `make breaking` and `make sqlc-diff` are green;
+regenerating protos and SQL is a no-op. 85 Go tests, `-race` clean, on one
+`postgres:16` container.
 
 Both frontends have been driven through Chrome against a live server, because
 passing typecheck is not evidence a screen works: 60 checks for bits (prefill,
