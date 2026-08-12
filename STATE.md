@@ -12,12 +12,10 @@ It is the first real gate (spec §10).
 
 ## Mid-flight
 
-Branch `milestone-1-bits`. Milestones 1 and 2 are committed at `d5f4138`;
-**milestone 3 is written but not committed**, and nothing is pushed or merged
-to `main`. `make lint`, `make test`, `make breaking` and `make sqlc-diff` are
-green, `-race` clean. No proto or SQL changed. `go mod tidy` promoted `gopdf`
-and `golang.org/x/image` to direct requires — an earlier session had left them
-marked `// indirect`.
+Milestones 0–3 are on `main`, fast-forwarded from `milestone-1-bits` (which
+now lags by this commit and can be deleted). **Nothing is pushed** — `origin`
+is still at milestone 0, so the whole of 1–3 is local only. `make lint`,
+`make test`, `make breaking` and `make sqlc-diff` are green, `-race` clean.
 
 The endpoint was driven end-to-end against a live server on a real Turkish
 setlist: both modes 200 with correct headers, and 401/400/400/404/404 for no
