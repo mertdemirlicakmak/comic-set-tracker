@@ -69,7 +69,16 @@ make deploy-url    # port-forward the deployed app to localhost:18080
 make backup-now    # run the nightly pg_dump immediately
 make restore-drill # restore the newest dump into a scratch db, diff row counts
 make backup-pull   # copy the dumps out of the cluster (DEST=... to choose where)
+make host-up       # production compose stack on the always-on host
+make host-down     # stop it; the volumes survive
+make host-drill    # restore drill against the compose stack
 ```
+
+Two deploy shapes, on purpose. `deploy/base` + `deploy/minikube` are the
+Kubernetes manifests (spec §8's platform-engineering goal, and what a real
+cluster would use). `deploy/compose` is what actually runs on the always-on
+Mac mini, where a Linux VM hosting k3s would be a layer bought for nothing.
+Both pull the same published image; both have a restore drill.
 
 `make test` starts a `postgres:16` container per test binary via
 testcontainers, so a Docker daemon must be running. There are still no

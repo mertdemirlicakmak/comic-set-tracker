@@ -3,9 +3,71 @@
 Milestone 6: running in the homelab, reachable from the phone.
 
 ```
-base/       the manifests — namespace, Postgres, the app, the backup CronJob
+compose/    what actually runs on the always-on Mac mini
+base/       Kubernetes manifests — namespace, Postgres, app, backup CronJob
 minikube/   overlay that runs a locally-loaded image instead of pulling
 ```
+
+**Two shapes, on purpose.** The Kubernetes manifests are the portable artifact
+and spec §8's platform-engineering goal; they run on minikube today and would
+run on a real cluster unchanged. But macOS cannot run Linux containers
+natively, so k3s on the mini would mean a Linux VM hosting a cluster to run
+one binary and one database — a layer bought for nothing. Compose is the right
+level for that host. Both pull the same published image, and both have a
+restore drill, because decision 29 does not care which orchestrator you chose.
+
+---
+
+# The Mac mini (production)
+
+Everything below `deploy/compose/`. The app binds to **loopback only**;
+`tailscale serve` on the host is the sole way in, so nothing on the house LAN
+can reach it — which matters while v1 auth is one static bearer token (§8.3).
+
+```sh
+cd deploy/compose
+printf 'AUTH_TOKEN=%s\nPOSTGRES_PASSWORD=%s\nSETLIST_TAG=main\nBACKUP_DIR=./backups\n' \
+  "$(openssl rand -base64 32)" "$(openssl rand -base64 24)" > .env
+make host-up                      # from the repo root
+tailscale serve --bg 8080         # puts it on the tailnet over HTTPS
+```
+
+The image is **linux/arm64** — the mini is Apple Silicon and CI publishes to
+match. An amd64-only image would run under Rosetta, burning CPU on a machine
+meant to idle for weeks.
+
+### Making it actually always-on
+
+A Mac mini is a desktop, not a server, and three defaults will bite:
+
+```sh
+sudo pmset -a sleep 0          # never sleep
+sudo pmset -a autorestart 1    # come back after a power cut
+sudo pmset -a womp 1           # wake for network access
+```
+
+And the container runtime has to survive a reboot. Docker Desktop is a GUI
+app: it only starts once a user logs in, so the mini needs auto-login plus
+"Start Docker Desktop when you log in". If you would rather not leave a
+desktop session logged in, `colima` is the headless alternative and runs
+under `brew services`. Either way, `restart: unless-stopped` on the services
+handles everything after the daemon is up.
+
+### Backups here
+
+The `backup` service sleeps until 03:00, dumps, verifies the dump with
+`pg_restore --list` before counting it, and prunes past 14 days only after
+that check. Dumps land in `BACKUP_DIR` on the **host** filesystem rather than
+a named volume, so Time Machine, an external disk, or rclone can be pointed
+straight at them — no `docker cp` in the way.
+
+```sh
+make host-drill    # restore the newest dump into a scratch db, diff row counts
+```
+
+---
+
+# Kubernetes
 
 ## First run
 
@@ -94,26 +156,18 @@ the rest.
 
 ## Reaching it from the phone
 
-Not done yet — it needs Tailscale installed and logged in, which only you can
-do. The plan, once it is:
+Same idea as the compose deploy, with one extra hop. minikube's docker driver
+does not expose the node IP to the macOS host, so a port-forward has to bridge
+the gap before `tailscale serve` can see it:
 
-1. Install Tailscale on the Mac and on the phone, both signed into the same
-   tailnet.
-2. `tailscale cert` / MagicDNS gives the Mac an HTTPS name on the tailnet.
-3. Point `tailscale serve` at the app. minikube's docker driver does not expose
-   the node IP to the macOS host, so something has to bridge — the simplest is
-   the port-forward `make deploy-url` already runs:
+```sh
+make deploy-url                       # in one shell
+tailscale serve --bg 18080            # in another
+```
 
-   ```sh
-   make deploy-url                       # in one shell
-   tailscale serve --bg 18080            # in another
-   ```
-
-4. The phone opens the tailnet hostname over HTTPS. No port-forward on the
-   router, nothing public, and the app is reachable from a venue rather than
-   only from the sofa — which is what milestone 7 needs.
-
-The honest caveat: minikube on a laptop is not an always-on homelab. The app
-is up only while the Mac is awake, minikube is running, and that port-forward
-is alive. That is fine for proving the deploy and probably fine for milestone
-7's one gig, but a real always-on host is what makes this stop being a demo.
+That port-forward is the weakest link in the chain — a foreground process that
+dies on sleep, a closed terminal, or a network blip, and fails silently. The
+compose deploy has no equivalent, because the app publishes a host port
+directly. On a real cluster the right answer is the Tailscale Kubernetes
+operator, which puts a Service on the tailnet and deletes both the
+port-forward and `tailscale serve` from the chain.

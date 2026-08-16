@@ -1,0 +1,110 @@
+# Production stack for the always-on Mac mini.
+#
+# NOT the compose file at the repo root — that one is for development and
+# builds from source with a Vite dev container in front. This one pulls the
+# image CI published and runs nothing else.
+#
+#   cd deploy/compose
+#   cp .env.example .env      # then put real values in it
+#   docker compose up -d
+#
+# The app binds to LOOPBACK only. `tailscale serve` runs on the host and
+# proxies to it, so the tailnet is the only way in and nothing on the house
+# LAN can reach it — which matters while v1 auth is still one static bearer
+# token (spec §8.3).
+name: setlist
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: setlist
+      POSTGRES_DB: setlist
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U setlist -d setlist"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # Never published to a host port. The app reaches it over the compose
+    # network; nothing else has any business talking to it.
+    expose:
+      - "5432"
+
+  app:
+    image: ghcr.io/mertdemirlicakmak/comic-set-tracker:${SETLIST_TAG:-main}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: prod
+      PORT: "8080"
+      AUTH_TOKEN: ${AUTH_TOKEN:?set AUTH_TOKEN in .env}
+      DATABASE_URL: postgres://setlist:${POSTGRES_PASSWORD}@db:5432/setlist?sslmode=disable
+    ports:
+      # 127.0.0.1 is load-bearing — see the file header.
+      - "127.0.0.1:8080:8080"
+    # Mirrors the Kubernetes securityContext, which was verified against this
+    # image: non-root, read-only root filesystem, no capabilities. PDF export
+    # renders into memory (§4.5), so nothing needs to write anywhere.
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # No healthcheck: the image is distroless, with no shell and no curl for a
+    # HEALTHCHECK to run. `depends_on: service_healthy` on the database covers
+    # the startup ordering that actually matters, and /readyz is still there
+    # for anything outside the container to poll.
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # A host directory, not a named volume: on this host the dumps should be
+      # reachable without docker cp, so Time Machine, an external disk, or
+      # rclone can be pointed straight at them (decision 29's off-box half).
+      - ${BACKUP_DIR:-./backups}:/backups
+    # Sleeps until the next 03:00 and dumps. A container loop rather than host
+    # cron or launchd, so the schedule travels with the stack instead of
+    # living in a machine's crontab nobody remembers.
+    command:
+      - sh
+      - -euc
+      - |
+        while :; do
+          now=$$(date +%s)
+          next=$$(date -d 'today 03:00' +%s)
+          [ "$$next" -le "$$now" ] && next=$$(date -d 'tomorrow 03:00' +%s)
+          sleep $$((next - now))
+
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          out="/backups/setlist-$${stamp}.dump"
+          if pg_dump -h db -U setlist -d setlist -Fc -f "$$out"; then
+            # A dump whose table of contents cannot be read is corrupt, and
+            # finding that out tonight beats finding it out on the night the
+            # database is gone.
+            if pg_restore --list "$$out" > /dev/null; then
+              echo "$$(date -u +%FT%TZ) wrote $$out ($$(wc -c < "$$out") bytes)"
+              # Pruning last, so a failed dump never deletes good copies.
+              find /backups -name 'setlist-*.dump' -mtime +14 -delete
+            else
+              echo "$$(date -u +%FT%TZ) CORRUPT dump, keeping it for inspection: $$out"
+            fi
+          else
+            echo "$$(date -u +%FT%TZ) pg_dump FAILED"
+          fi
+        done
+
+volumes:
+  db-data:

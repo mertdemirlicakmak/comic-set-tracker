@@ -26,7 +26,7 @@ K8S_NS ?= setlist
 # without .PHONY make decides they are already up to date and does nothing.
 .PHONY: generate generate-proto generate-sql sqlc-diff lint breaking test \
         test-unit migrate up dev print-go-pkgs image-load deploy deploy-url \
-        backup-now restore-drill backup-pull
+        backup-now restore-drill backup-pull host-up host-down host-drill
 
 ## generate: regenerate everything derived from a schema (protos and SQL)
 generate: generate-proto generate-sql
@@ -133,6 +133,21 @@ backup-now:
 # the only time you find out it has quietly stopped working.
 restore-drill:
 	./deploy/restore-drill.sh
+
+## host-up: start the production compose stack (the always-on Mac mini)
+host-up:
+	cd deploy/compose && docker compose pull && docker compose up -d
+	@echo ""
+	@echo "Serving on 127.0.0.1:8080 — loopback only, by design."
+	@echo "Put it on the tailnet with:  tailscale serve --bg 8080"
+
+## host-down: stop the production compose stack (volumes survive)
+host-down:
+	cd deploy/compose && docker compose down
+
+## host-drill: restore drill against the compose stack
+host-drill:
+	./deploy/compose/restore-drill.sh
 
 ## backup-pull: copy the dumps out of the cluster (DEST=... to choose where)
 backup-pull:

@@ -11,11 +11,16 @@ restore drill that passes on a good dump and fails on a doctored one, and the
 phone reaching it at `https://cans-macbook-air.tail642650.ts.net/` —
 tailnet-only, not Funnel.
 
-Provisional is the HOST, not the network: the chain runs through
-`kubectl port-forward` (a foreground process that dies on sleep or a closed
-terminal), minikube (a dev cluster needing a manual start after reboot), and a
-laptop. Tailscale is the one production-grade link and stays. A small
-always-on box running k3s is the agreed destination, unbought.
+**The host is moving to an always-on Apple Silicon Mac mini**, running
+`deploy/compose` rather than Kubernetes: macOS cannot run Linux containers
+natively, so k3s there would mean a VM hosting a cluster to run one binary and
+one database. The k8s manifests stay as the portable artifact and still work
+on minikube. CI now publishes **linux/arm64** to match the mini — single
+platform on purpose; milestone 8's test repo will want amd64 added back.
+
+The compose stack was verified on this machine (also Apple Silicon): serves on
+loopback, refuses the LAN IP, gated at 401, and its restore drill both passes
+on a good dump and fails on a doctored one. Not yet run on the mini itself.
 
 **Next: 4 — Use it, then 7 — Log it.** Both need a real gig and both can be
 the SAME night: build the setlist in the app, take the beat sheet on stage,
@@ -78,10 +83,10 @@ _Settled ones get promoted into `setlist-spec.md` §13; these are provisional._
    (dnd-kit measures rects at drag start). Verified, not theorised.
 5. `export.canvas.truncate` returns `"…"` when a column is too narrow for one
    character; unreachable at both call sites.
-6. The deploy is **minikube on the laptop**, not an always-on box. It proves
-   the manifests and is probably enough for milestone 7's one gig, but the app
-   is up only while the Mac is awake, minikube runs, and the port-forward
-   lives. A real host is what stops this being a demo.
+6. Two deploy shapes are maintained: `deploy/compose` (what runs on the Mac
+   mini) and `deploy/base` + `deploy/minikube` (Kubernetes, spec §8's
+   platform-engineering goal, and what a real cluster would use). Same image,
+   same drill. Delete the k8s half only if a cluster stops being the plan.
 7. Backups reach a second volume, not yet a second machine: `make backup-pull`
    copies dumps to `deploy/backups/`. Off-SITE is unfunded for now — an
    external disk via `DEST=` is the agreed fallback, rclone to a free cloud

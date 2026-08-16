@@ -16,8 +16,13 @@ web/dist/
 # must never be committed.
 deploy/base/secret.env
 
-# Backups pulled out of the cluster — these are the material itself.
+# Backups — these are the material itself.
 deploy/backups/
+deploy/compose/backups/
+
+# The production compose secrets: bearer token and database password.
+# deploy/compose/.env.example is the committed template.
+deploy/compose/.env
 
 # OS / editor noise
 .DS_Store
