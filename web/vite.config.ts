@@ -19,6 +19,13 @@ const apiPrefixes = [
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    // Dev only — prod is the Go binary serving the SPA, no Vite involved.
+    // Vite rejects any Host header it was not told about; reaching the dev
+    // server from the phone means the tailnet name arrives instead of
+    // localhost. The leading dot matches the tailnet and every host in it,
+    // so this survives moving between the air and the mini. The tailnet is
+    // the only non-loopback route in: nothing here is exposed publicly.
+    allowedHosts: [".ts.net"],
     proxy: Object.fromEntries(apiPrefixes.map((prefix) => [prefix, apiUrl])),
   },
 });
