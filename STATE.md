@@ -5,27 +5,28 @@ delete what is no longer true._
 
 ## Current milestone
 
-**6 — Deploy.** Done when it runs in the homelab and the phone reaches it.
-All three original gates are closed; what is left is the phone path.
+**6 — Deploy. Met.** All four gates closed: SPA served without a token
+(`49e87e9`), CI publishing SHA-tagged images to GHCR, a nightly dump plus a
+restore drill that passes on a good dump and fails on a doctored one, and the
+phone reaching it at `https://cans-macbook-air.tail642650.ts.net/` —
+tailnet-only, not Funnel.
 
-1. ~~Auth gated `GET /`~~ — fixed at `49e87e9`.
-2. ~~Nothing publishes an image~~ — CI pushes to GHCR on main, tagged
-   `sha-<commit>` plus a moving `main`.
-3. ~~No backup, no restore drill~~ — nightly CronJob, and
-   `make restore-drill` both passes on a good dump and correctly fails on a
-   doctored one. Verified, not assumed.
+Provisional is the HOST, not the network: the chain runs through
+`kubectl port-forward` (a foreground process that dies on sleep or a closed
+terminal), minikube (a dev cluster needing a manual start after reboot), and a
+laptop. Tailscale is the one production-grade link and stays. A small
+always-on box running k3s is the agreed destination, unbought.
 
-4. ~~The phone cannot reach it~~ — verified on a real handset at
-   `https://cans-macbook-air.tail642650.ts.net/`, tailnet-only (not Funnel).
+**Next: 4 — Use it, then 7 — Log it.** Both need a real gig and both can be
+the SAME night: build the setlist in the app, take the beat sheet on stage,
+log it from the parking lot. Milestone 5's last half — an 8-bit set logged in
+under 60 seconds, one-handed — needs only a desk and a phone.
 
-So milestone 6 is functionally met. What is provisional is the HOST, not the
-network: the chain runs through `kubectl port-forward` (a foreground process
-that dies on sleep or a closed terminal), minikube (a development cluster that
-needs a manual start after reboot), and a laptop. Tailscale itself is the one
-production-grade link and should stay.
-
-Milestone 5's human half is still open: the 60-second one-handed log, which
-now has nothing blocking it. Order stays 5 → 6 → 4 → 7.
+Milestone 4's *gating* purpose is spent. The spec put it before the logging
+half so that a builder not worth using would be found before that work was
+done; the work is done. What survives is its real value: finding out on stage
+what needs fixing. Milestone 8 (test repo) is the only remaining milestone
+that is code rather than field work.
 
 ## Mid-flight
 
@@ -36,6 +37,13 @@ verified the PDF export still works under it). Reachable via
 
 ## Known broken / deferred
 
+- **The deployed app holds none of the real material — this blocks milestone
+  4.** The cluster database has 8 synthetic bits and one seeded setlist. The
+  19 real bits and the actual sets (`fade 15`, `Açılış Seti — Kadıköy`,
+  `Saturday headline`) exist only in the local compose database, which nothing
+  backs up and no phone can reach. Move them before the gig: `pg_dump` from
+  compose, `pg_restore` into the cluster — the same path `restore-drill.sh`
+  already exercises.
 - iOS Safari renders the exported PDF instead of saving it (confirmed on a
   handset). `saveBlob`'s `blob:` URL carries no headers, so the server's
   `Content-Disposition: attachment` never arrives and only `download` is left,
