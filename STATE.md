@@ -32,8 +32,15 @@ recommendation on the table — v1 auth is one static bearer token (§8.3).
 
 ## Known broken / deferred
 
-- iOS Safari has never been tested with the blob download (`saveBlob` uses an
-  `<a download>` on an object URL). Confirm on a real handset at milestone 6.
+- iOS Safari opens the exported PDF in its viewer instead of saving it —
+  confirmed on a real handset. `saveBlob` hands it a `blob:` URL, which
+  carries no headers, so the server's `Content-Disposition: attachment` never
+  reaches the browser and only the `download` attribute is left, which iOS
+  disregards for blobs. Reading it on stage is fine; what is lost is the
+  filename, which makes `contentDisposition`'s Turkish-aware naming dead code
+  on the one device that matters. A plain `<a href>` would carry the header,
+  but the endpoint needs a bearer token — so fixing it wants a signed URL or
+  `navigator.share`, both v1.5.
 - Inline field errors are bare `<p>`s with no testid — now in four components
   (TextField, DurationField, SelectField, DateField). Decide at milestone 8
   whether the convention covers non-interactive error text.
