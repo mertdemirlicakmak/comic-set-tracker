@@ -15,12 +15,17 @@ All three original gates are closed; what is left is the phone path.
    `make restore-drill` both passes on a good dump and correctly fails on a
    doctored one. Verified, not assumed.
 
-**Open: Tailscale is not installed.** The tailnet was chosen over public
-ingress (v1 auth is one static bearer token, §8.3). It needs an install and a
-login only the human can do — `deploy/README.md` has the four steps.
+4. ~~The phone cannot reach it~~ — verified on a real handset at
+   `https://cans-macbook-air.tail642650.ts.net/`, tailnet-only (not Funnel).
 
-Milestone 5's human half is also still open: the 60-second one-handed log,
-which wants the phone path above. Order stays 5 → 6 → 4 → 7.
+So milestone 6 is functionally met. What is provisional is the HOST, not the
+network: the chain runs through `kubectl port-forward` (a foreground process
+that dies on sleep or a closed terminal), minikube (a development cluster that
+needs a manual start after reboot), and a laptop. Tailscale itself is the one
+production-grade link and should stay.
+
+Milestone 5's human half is still open: the 60-second one-handed log, which
+now has nothing blocking it. Order stays 5 → 6 → 4 → 7.
 
 ## Mid-flight
 
