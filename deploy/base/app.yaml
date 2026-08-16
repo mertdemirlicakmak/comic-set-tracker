@@ -1,0 +1,112 @@
+# The app: one Go binary serving the Connect API, the plain HTTP handlers, and
+# the embedded SPA on one port (spec §6.3, decision 26).
+apiVersion: v1
+kind: Service
+metadata:
+  name: setlist
+spec:
+  selector:
+    app: setlist
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: setlist
+spec:
+  # One replica, and not only because a single user needs no more: the server
+  # runs goose migrations at startup (cmd/server/main.go). Two replicas coming
+  # up together would race on that, and a rolling update would run a new
+  # version's migrations while the old version still serves the old schema.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: setlist
+  template:
+    metadata:
+      labels:
+        app: setlist
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        # distroless/static-debian12's nonroot uid. The Dockerfile does not set
+        # USER, so this is what makes the process unprivileged. Verified: the
+        # binary needs no write access anywhere, PDF export included — every
+        # export is rendered into memory before a byte is written (§4.5).
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # Without this the pod crash-loops until Postgres finishes initdb, which
+      # buries a real startup failure in a wall of identical restarts.
+      initContainers:
+        - name: wait-for-db
+          image: postgres:16
+          command:
+            - sh
+            - -c
+            - until pg_isready -h setlist-db -U setlist -d setlist; do sleep 2; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+      containers:
+        - name: server
+          image: ghcr.io/mertdemirlicakmak/comic-set-tracker:main
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: APP_ENV
+              value: prod
+            - name: PORT
+              value: "8080"
+            - name: AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: setlist-secrets
+                  key: AUTH_TOKEN
+            # Referenced by DATABASE_URL below. Kubernetes expands $(VAR) only
+            # from variables declared earlier in this list, so the order here
+            # is load-bearing.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: setlist-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://setlist:$(POSTGRES_PASSWORD)@setlist-db:5432/setlist?sslmode=disable
+          readinessProbe:
+            # /readyz checks the database; /healthz only says the process is
+            # alive. Readiness is the one that must not lie about serving.
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi

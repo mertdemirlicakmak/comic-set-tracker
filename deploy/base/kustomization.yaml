@@ -1,0 +1,29 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: setlist
+
+resources:
+  - namespace.yaml
+  - postgres.yaml
+  - app.yaml
+  - backup.yaml
+
+# Generated from a file that is NOT committed (see secret.example.env). The
+# generated name carries a content hash, so changing the token rolls the pods
+# that read it instead of leaving them running on the old value.
+secretGenerator:
+  - name: setlist-secrets
+    env: secret.env
+
+# The image the Deployment actually runs. `main` moves; pin the SHA CI
+# published for anything you intend to keep working tomorrow:
+#   kustomize edit set image ghcr.io/mertdemirlicakmak/comic-set-tracker=ghcr.io/mertdemirlicakmak/comic-set-tracker:sha-<commit>
+images:
+  - name: ghcr.io/mertdemirlicakmak/comic-set-tracker
+    newTag: main
+
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/part-of: setlist

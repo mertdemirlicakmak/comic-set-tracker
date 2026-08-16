@@ -18,8 +18,15 @@ SQLC := CGO_ENABLED=0 go run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 # directory appears.
 GO_PKGS := ./cmd/... ./gen/... ./internal/... ./migrations/...
 
+# The published image (spec §9) and the namespace the manifests deploy into.
+IMAGE ?= ghcr.io/mertdemirlicakmak/comic-set-tracker
+K8S_NS ?= setlist
+
+# `deploy` and `backup-pull` are also directory/script names on disk, so
+# without .PHONY make decides they are already up to date and does nothing.
 .PHONY: generate generate-proto generate-sql sqlc-diff lint breaking test \
-        test-unit migrate up dev print-go-pkgs
+        test-unit migrate up dev print-go-pkgs image-load deploy deploy-url \
+        backup-now restore-drill backup-pull
 
 ## generate: regenerate everything derived from a schema (protos and SQL)
 generate: generate-proto generate-sql
@@ -94,6 +101,42 @@ dev:
 	@echo ""
 	@echo "Run the SPA dev server (Vite proxies API calls to :8080):"
 	@echo "  npm --prefix web run dev"
+
+## image-load: build the production image and load it into minikube
+# The GHCR package inherits the repo's privacy and the repo is private, so a
+# cluster pulling from it needs an imagePullSecret. minikube skips the
+# registry entirely: the image is placed straight into the node's runtime and
+# the sha-local tag is what deploy/minikube pins.
+image-load:
+	docker build -t $(IMAGE):sha-local .
+	minikube image load $(IMAGE):sha-local
+
+## deploy: apply the manifests to the local minikube cluster
+deploy:
+	kubectl apply -k deploy/minikube
+	kubectl -n $(K8S_NS) rollout status deploy/setlist --timeout=180s
+
+## deploy-url: port-forward the deployed app and print where to reach it
+deploy-url:
+	@echo "Serving http://localhost:18080 until interrupted."
+	kubectl -n $(K8S_NS) port-forward svc/setlist 18080:80
+
+## backup-now: run the nightly pg_dump immediately instead of waiting for 03:00
+backup-now:
+	kubectl -n $(K8S_NS) delete job backup-now --ignore-not-found
+	kubectl -n $(K8S_NS) create job --from=cronjob/setlist-backup backup-now
+	kubectl -n $(K8S_NS) wait --for=condition=complete job/backup-now --timeout=300s
+	kubectl -n $(K8S_NS) logs job/backup-now
+
+## restore-drill: restore the newest dump into a scratch db and diff row counts
+# Decision 29's precondition. Run it on nights when nothing is wrong — that is
+# the only time you find out it has quietly stopped working.
+restore-drill:
+	./deploy/restore-drill.sh
+
+## backup-pull: copy the dumps out of the cluster (DEST=... to choose where)
+backup-pull:
+	./deploy/backup-pull.sh
 
 ## print-go-pkgs: the package list CI passes to go vet/build/test
 print-go-pkgs:

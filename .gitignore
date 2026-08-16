@@ -11,6 +11,14 @@ web/dist/
 # Local environment
 .env
 
+# The real cluster secret. deploy/secret.example.env is the committed
+# template; secret.env holds the live bearer token and database password and
+# must never be committed.
+deploy/base/secret.env
+
+# Backups pulled out of the cluster — these are the material itself.
+deploy/backups/
+
 # OS / editor noise
 .DS_Store
 

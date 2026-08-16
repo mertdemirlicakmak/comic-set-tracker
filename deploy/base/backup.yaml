@@ -1,0 +1,91 @@
+# Nightly pg_dump (spec §12, decision 29). The database is the only copy of
+# the material, and a backup nobody has ever restored is a rumour — see
+# deploy/restore-drill.sh, which is the half of this that actually matters.
+#
+# The dumps land on their OWN claim, not the database's. A claim that dies
+# taking both with it is precisely the failure this exists to survive.
+# Off-BOX is a second step: deploy/backup-pull.sh copies them out of the
+# cluster, because on a single-node minikube this volume is the same disk.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: setlist-backups
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: setlist-backup
+spec:
+  # 03:00 in the cluster's timezone. Shows happen at night; this is after the
+  # log and before the morning.
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            # postgres:16's own postgres user; pg_dump needs no root.
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+          containers:
+            - name: pg-dump
+              image: postgres:16
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: setlist-secrets
+                      key: POSTGRES_PASSWORD
+              command:
+                - sh
+                - -euc
+                - |
+                  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+                  out="/backups/setlist-${stamp}.dump"
+
+                  # -Fc: the custom format. Compressed, and pg_restore can read
+                  # it selectively — a plain SQL file cannot be inspected
+                  # without replaying it.
+                  pg_dump -h setlist-db -U setlist -d setlist -Fc -f "$out"
+
+                  # A dump whose table of contents cannot be read is corrupt,
+                  # and finding that out tonight beats finding it out on the
+                  # night the database is gone.
+                  pg_restore --list "$out" > /dev/null
+                  echo "wrote $out ($(wc -c < "$out") bytes)"
+
+                  # Two weeks of nights. Pruning last, so a failed dump above
+                  # never deletes the good copies that preceded it.
+                  find /backups -name 'setlist-*.dump' -mtime +14 -delete
+                  ls -1 /backups | wc -l | xargs echo "dumps retained:"
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: setlist-backups

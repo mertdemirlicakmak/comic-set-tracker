@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Local cluster overlay. The GHCR package inherits the repository's privacy,
+# and the repository is private — so a cluster pulling from it needs an
+# imagePullSecret. minikube does not have to: `minikube image load` puts the
+# image directly into the node's container runtime, and Kubernetes defaults
+# imagePullPolicy to IfNotPresent for any tag that is not `latest`, so it
+# uses what is already there and never reaches for the registry.
+#
+#   make image-load     # build + load, tagged sha-local
+#   kubectl apply -k deploy/minikube
+resources:
+  - ../base
+
+images:
+  - name: ghcr.io/mertdemirlicakmak/comic-set-tracker
+    newTag: sha-local

@@ -63,11 +63,18 @@ make test-unit     # go test with SETLIST_NO_DOCKER=1 (no Docker needed)
 make migrate       # goose up against DATABASE_URL (CLI pinned to go.mod's goose version)
 make up            # docker compose up --build — db + api (embedded SPA) + Vite dev container
 make dev           # db only in compose; prints the commands to run api + web on the host
+make image-load    # build the prod image and load it into minikube as sha-local
+make deploy        # kubectl apply -k deploy/minikube, then wait for the rollout
+make deploy-url    # port-forward the deployed app to localhost:18080
+make backup-now    # run the nightly pg_dump immediately
+make restore-drill # restore the newest dump into a scratch db, diff row counts
+make backup-pull   # copy the dumps out of the cluster (DEST=... to choose where)
 ```
 
 `make test` starts a `postgres:16` container per test binary via
 testcontainers, so a Docker daemon must be running. There are still no
-frontend tests.
+frontend tests. The deploy targets need minikube up and `kubectl` pointed at
+it; `deploy/README.md` covers the rest.
 
 The web eslint config exists for one job: enforcing the `data-testid`
 convention below. Do not grow it into a general style gate.

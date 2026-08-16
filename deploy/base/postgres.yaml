@@ -1,0 +1,85 @@
+# The database. A StatefulSet rather than a Deployment because the volume is
+# the point: the material in it is the only copy (spec §12), and a StatefulSet
+# binds one pod to one claim by name instead of leaving it to chance.
+#
+# One replica, always. Postgres does not cluster by being scaled up, and this
+# is a single-user app.
+apiVersion: v1
+kind: Service
+metadata:
+  name: setlist-db
+spec:
+  # Headless: the StatefulSet's stable identity, and nothing outside the
+  # namespace has any business reaching the database directly.
+  clusterIP: None
+  selector:
+    app: setlist-db
+  ports:
+    - port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: setlist-db
+spec:
+  serviceName: setlist-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: setlist-db
+  template:
+    metadata:
+      labels:
+        app: setlist-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: setlist
+            - name: POSTGRES_DB
+              value: setlist
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: setlist-secrets
+                  key: POSTGRES_PASSWORD
+            # A subdirectory, not the mount root: some volume types drop a
+            # lost+found into the root and initdb refuses a non-empty
+            # directory. Cheap insurance that costs nothing on hostpath.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "setlist", "-d", "setlist"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "setlist", "-d", "setlist"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

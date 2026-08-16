@@ -908,6 +908,28 @@ Overrule any of these:
 41. **Response validation runs client-side in the test harness only.**
     Turning it on in the server would make the environment the E2E repo
     drives behave differently from the shipped image.
+
+### Added in milestones 5–6
+
+42. **`LogShow`'s idempotency key has a non-UUID fallback.** The field is
+    `min_len 1` in schema and it is the one key the retry queue replays, but
+    `crypto.randomUUID` is secure-context-only and the homelab is reached over
+    plain HTTP. A timestamp-plus-noise string fills in, because an empty key
+    would turn every replay into a second log.
+43. **The log retry queue splits errors into terminal and weather.**
+    `invalid_argument`, `not_found`, `already_exists`, `failed_precondition`,
+    `permission_denied`, `unauthenticated` and `unimplemented` are held as a
+    visible rejection with retry/discard — never silently dropped, never
+    hammered. Everything else retries on load, on `online`, and on a 30s
+    heartbeat. A set's record is not something to lose quietly.
+44. **Outcomes may not borrow the reserved colour pairs.** `ok`/`alarm` is
+    system state and `add`/`del` is content change (§7.3's palette contract).
+    A bit dying on stage is data, not a fault, so `killed`/`worked`/`soft` run
+    on tungsten and fog, and `died` takes the palette's one cold hue.
+45. **The app deploys as a single replica with `Recreate`.** The server runs
+    its migrations at startup, so two pods coming up together would race, and
+    a rolling update would migrate the schema under the version still serving.
+    Scaling this app was never the point; not corrupting it is.
 42. **Integration tests carry no build tag.** `make test` and CI both run
     them; `SETLIST_NO_DOCKER=1` skips locally and is refused when `CI` is set.
 
