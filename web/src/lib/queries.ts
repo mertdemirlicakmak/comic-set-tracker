@@ -5,7 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { BitStatus } from "../gen/setlist/v1/bit_pb";
-import { bitClient, setlistClient, tagClient } from "./clients";
+import type { AudienceSizeBucket, ShowType } from "../gen/setlist/v1/show_pb";
+import type { RoomType } from "../gen/setlist/v1/venue_pb";
+import { bitClient, setlistClient, showClient, tagClient, venueClient } from "./clients";
 import { newIdempotencyKey } from "./format";
 
 // Server state lives here and nowhere else: the screens are renderers (spec
@@ -59,6 +61,15 @@ export const qk = {
   setlistList: (isTemplate: boolean | undefined) =>
     ["setlists", "list", isTemplate ?? "any"] as const,
   setlist: (setlistId: string) => ["setlists", "detail", setlistId] as const,
+  venuesRoot: ["venues"] as const,
+  venueList: ["venues", "list"] as const,
+  showsRoot: ["shows"] as const,
+  showList: ["shows", "list"] as const,
+  // The log flow's prefill: shows whose civil date is the phone's today.
+  // Keyed by that date so a session left open past midnight refetches
+  // tomorrow's answer instead of serving yesterday's.
+  showsOnDate: (date: string) => ["shows", "on-date", date] as const,
+  show: (showId: string) => ["shows", "detail", showId] as const,
 };
 
 // Exported as options rather than only as a hook because TagPicker's
@@ -234,6 +245,9 @@ export function useSetlist(setlistId: string) {
   return useQuery({
     queryKey: qk.setlist(setlistId),
     queryFn: () => setlistClient.getSetlist({ setlistId }),
+    // The log flow mounts before its prefill has resolved to an id; an empty
+    // id is an invalid_argument, not a setlist.
+    enabled: setlistId !== "",
   });
 }
 
@@ -341,5 +355,144 @@ export function useCreateTag() {
     mutationFn: (name: string) =>
       tagClient.createTag({ name, idempotencyKey: newIdempotencyKey() }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.tagsRoot }),
+  });
+}
+
+// Asks for the cap in one call: venues are the show form's picker vocabulary
+// and the venues screen's whole list — a comic plays dozens of rooms, not
+// thousands. Both screens note it when next_page_token says there is more.
+export function useVenues() {
+  return useQuery({
+    queryKey: qk.venueList,
+    queryFn: () => venueClient.listVenues({ pageSize: MAX_PAGE_SIZE }),
+  });
+}
+
+export interface CreateVenueInput {
+  name: string;
+  city: string;
+  roomType: RoomType;
+  notes?: string;
+}
+
+export function useCreateVenue() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateVenueInput) =>
+      venueClient.createVenue({ ...input, idempotencyKey: newIdempotencyKey() }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: qk.venuesRoot }),
+  });
+}
+
+// The edit form sends every field: name and city are always present, and a
+// present-but-empty notes clears them (venue.proto).
+export interface UpdateVenueInput {
+  name: string;
+  city: string;
+  roomType: RoomType;
+  notes: string;
+}
+
+export function useUpdateVenue(venueId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateVenueInput) =>
+      venueClient.updateVenue({
+        ...input,
+        venueId,
+        idempotencyKey: newIdempotencyKey(),
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: qk.venuesRoot }),
+  });
+}
+
+export function useShows() {
+  return useInfiniteQuery({
+    queryKey: qk.showList,
+    queryFn: ({ pageParam }) =>
+      showClient.listShows({ pageSize: LIST_PAGE_SIZE, pageToken: pageParam }),
+    initialPageParam: "",
+    getNextPageParam: (last) =>
+      last.nextPageToken === "" ? undefined : last.nextPageToken,
+  });
+}
+
+// from == to == the given civil date: the log flow's "tonight" (spec §7.2).
+export function useShowsOnDate(date: string, enabled = true) {
+  return useQuery({
+    queryKey: qk.showsOnDate(date),
+    queryFn: () =>
+      showClient.listShows({
+        pageSize: LIST_PAGE_SIZE,
+        fromDate: date,
+        toDate: date,
+      }),
+    enabled,
+  });
+}
+
+export function useShow(showId: string, enabled = true) {
+  return useQuery({
+    queryKey: qk.show(showId),
+    queryFn: () => showClient.getShow({ showId }),
+    enabled,
+  });
+}
+
+export interface CreateShowInput {
+  venueId: string;
+  setlistId?: string;
+  date: string;
+  showType: ShowType;
+  slotDurationSec: number;
+  audienceSizeBucket?: AudienceSizeBucket;
+  notes?: string;
+}
+
+export function useCreateShow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateShowInput) =>
+      showClient.createShow({ ...input, idempotencyKey: newIdempotencyKey() }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.showsRoot }),
+  });
+}
+
+// The edit form sends everything it shows. setlistId stays absent when no
+// setlist is chosen — detaching is not supported in v1 (show.proto) — while
+// audienceSizeBucket is always sent because UNSPECIFIED is how it clears,
+// and a present-but-empty notes clears the notes.
+export interface UpdateShowInput {
+  venueId: string;
+  setlistId?: string;
+  date: string;
+  showType: ShowType;
+  slotDurationSec: number;
+  audienceSizeBucket: AudienceSizeBucket;
+  notes: string;
+}
+
+export function useUpdateShow(showId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateShowInput) =>
+      showClient.updateShow({
+        ...input,
+        showId,
+        idempotencyKey: newIdempotencyKey(),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.showsRoot }),
+  });
+}
+
+// Asks for the cap in one call: the show form's setlist picker and the shows
+// list's id→name lookup both want the whole vocabulary, not a feed. Shares
+// the ["setlists"] root so every setlist mutation sweeps it too.
+export function useSetlistOptions() {
+  return useQuery({
+    queryKey: ["setlists", "options"] as const,
+    queryFn: () => setlistClient.listSetlists({ pageSize: MAX_PAGE_SIZE }),
   });
 }

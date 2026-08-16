@@ -85,3 +85,53 @@ export function formatWhen(ts: Timestamp | undefined, exact = false): string {
 export function newIdempotencyKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? "";
 }
+
+// LogShow's key is min_len 1 in-schema — it is the one RPC the retry queue
+// replays, and an empty key would turn every replay into a second log. So
+// unlike newIdempotencyKey, this one may not fall back to "": over plain
+// http it falls back to a timestamp-plus-noise string instead.
+export function newLogIdempotencyKey(): string {
+  const uuid = globalThis.crypto?.randomUUID?.();
+  if (uuid !== undefined) {
+    return uuid;
+  }
+  const noise = Math.random().toString(36).slice(2, 12);
+  return `log-${Date.now().toString(36)}-${noise}`;
+}
+
+// Show dates are civil "YYYY-MM-DD" strings (spec §4.1) in the phone's local
+// day — a 23:30 gig belongs to the evening it happened, which is exactly why
+// the wire format is not a UTC timestamp.
+export function todayCivilDate(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${String(now.getFullYear())}-${month}-${day}`;
+}
+
+const civilSameYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+});
+const civilOtherYear = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+// "2026-08-14" -> "Fri 14 Aug" (year added when it is not this year, same
+// rule as formatWhen). Parsed field-by-field into a LOCAL date on purpose:
+// new Date("2026-08-14") is UTC midnight and shifts a show to the previous
+// day for anyone west of Greenwich.
+export function formatCivilDate(civil: string): string {
+  const [year, month, day] = civil.split("-").map(Number);
+  if (year === undefined || month === undefined || day === undefined) {
+    return civil;
+  }
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === new Date().getFullYear()
+    ? civilSameYear.format(date)
+    : civilOtherYear.format(date);
+}

@@ -18,6 +18,14 @@ export const LIMITS = {
   setlistTargetMaxSec: 21_600,
   setlistItemNoteMax: 1_000,
   setlistItemsMax: 200,
+  venueNameMax: 200,
+  venueCityMax: 120,
+  venueNotesMax: 5_000,
+  // A show's slot shares the setlist target's six-hour ceiling
+  // (show.proto slot_duration_sec).
+  showSlotMaxSec: 21_600,
+  showNotesMax: 5_000,
+  logNotesMax: 5_000,
 } as const;
 
 // protovalidate's string.max_len counts Unicode code points, not UTF-16 code

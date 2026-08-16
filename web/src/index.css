@@ -36,6 +36,12 @@
   --color-add-400: #5fb98f;
   --color-del-400: #c8637f;
 
+  /* Outcome semantics (the show log). A bit that died is content, not a
+     fault, so it may not wear alarm; nothing was removed, so not del either.
+     The one cold hue in a warm palette: the room went cold. killed/worked/
+     soft need no colors of their own — they run on tungsten and fog. */
+  --color-died-400: #8b9fc4;
+
   --font-sans:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, Arial,
     sans-serif;
