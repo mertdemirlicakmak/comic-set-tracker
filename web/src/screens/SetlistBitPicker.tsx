@@ -56,7 +56,8 @@ export function SetlistBitPicker({
           autoComplete="off"
           disabled={full}
           onChange={(event) => setSearch(event.target.value)}
-          className="w-full rounded-md border border-ink-700 bg-ink-950 px-3 py-2 text-sm text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none disabled:opacity-50"
+          // text-base below `sm` so iOS does not zoom on focus (see TextField).
+          className="w-full rounded-md border border-ink-700 bg-ink-950 px-3 py-2 text-base text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none disabled:opacity-50 sm:text-sm"
         />
 
         {full && (

@@ -33,7 +33,8 @@ export function DateField({
         type="date"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={`mt-2 block w-44 rounded-md border bg-ink-900 px-3 py-2 font-mono text-sm tabular-nums text-fog-100 focus:outline-none ${border}`}
+        // text-base below `sm` so iOS does not zoom on focus (see TextField).
+        className={`mt-2 block w-44 rounded-md border bg-ink-900 px-3 py-2 font-mono text-base tabular-nums text-fog-100 focus:outline-none sm:text-sm ${border}`}
       />
       {/* Bare <p>, matching TextField's inline error (see STATE.md). */}
       {error !== undefined && error !== "" && (

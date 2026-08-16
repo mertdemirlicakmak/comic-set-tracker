@@ -142,7 +142,8 @@ export function TagPicker({ screen, value, onChange }: TagPickerProps) {
             void createAndSelect(query);
           }
         }}
-        className="mt-2 w-full rounded-md border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none disabled:opacity-50"
+        // text-base below `sm` so iOS does not zoom on focus (see TextField).
+        className="mt-2 w-full rounded-md border border-ink-700 bg-ink-900 px-3 py-2 text-base text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none disabled:opacity-50 sm:text-sm"
       />
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">

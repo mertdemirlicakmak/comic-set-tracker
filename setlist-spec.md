@@ -564,6 +564,13 @@ Pinned during milestone 0 so the frontend stays a renderer (§4.3):
 Dense over airy — a tool, not a marketing page. Builder works at 1280px+; log
 flow works at 375px. Dark mode from the start; it will be used in dark rooms.
 
+**Density stops at the text controls on phones.** Every input, textarea and
+select is 16px below the `sm` breakpoint and reverts to the dense size above
+it. Under 16px iOS Safari zooms the page on focus, which pushes the field's
+right edge off-screen and makes the caret unfollowable while typing — the
+form becomes unusable on the device the log flow exists for. This is a floor,
+not a preference: it is not a type scale to be tidied into one size.
+
 Frontend stays deliberately dumb (§8 rationale): generated API client, server
 state in TanStack Query, minimal local state, no clever abstractions.
 

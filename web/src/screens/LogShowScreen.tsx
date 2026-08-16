@@ -386,7 +386,9 @@ function LogForm({
           value={notes}
           rows={2}
           onChange={(event) => setNotes(event.target.value)}
-          className={`mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-sm text-fog-100 focus:outline-none ${
+          // text-base below `sm` so iOS does not zoom on focus (see
+          // TextField) — this one sits inside the 60-second flow.
+          className={`mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-base text-fog-100 focus:outline-none sm:text-sm ${
             notesTooLong
               ? "border-alarm-400/60 focus:border-alarm-400"
               : "border-ink-700 focus:border-tungsten-500"
@@ -546,7 +548,8 @@ function OffListAdder({
           placeholder="find it by title"
           autoComplete="off"
           onChange={(event) => setSearch(event.target.value)}
-          className="w-full rounded-md border border-ink-700 bg-ink-950 px-3 py-2 text-sm text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none"
+          // text-base below `sm` so iOS does not zoom on focus (see TextField).
+          className="w-full rounded-md border border-ink-700 bg-ink-950 px-3 py-2 text-base text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none sm:text-sm"
         />
         <button
           data-testid="log-offlist-close-button"

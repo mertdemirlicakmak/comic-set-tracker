@@ -40,7 +40,8 @@ export function SelectField({
         data-testid={testId}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className={`mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-sm text-fog-100 focus:outline-none ${border}`}
+        // text-base below `sm` so iOS does not zoom on focus (see TextField).
+        className={`mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-base text-fog-100 focus:outline-none sm:text-sm ${border}`}
       >
         {children}
       </select>

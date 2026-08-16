@@ -161,7 +161,10 @@ function Row({
               event.currentTarget.blur();
             }
           }}
-          className="mt-1.5 w-full max-w-md rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[11px] text-fog-200 placeholder:text-fog-400/40 hover:border-ink-700 focus:border-tungsten-500 focus:bg-ink-900 focus:outline-none"
+          // text-base below `sm` so iOS does not zoom on focus (see
+          // TextField). The builder is a 1280px surface (§7.3), so the 11px
+          // this reverts to is what it is actually read at.
+          className="mt-1.5 w-full max-w-md rounded border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-base text-fog-200 placeholder:text-fog-400/40 hover:border-ink-700 focus:border-tungsten-500 focus:bg-ink-900 focus:outline-none sm:text-[11px]"
         />
       </div>
 

@@ -52,7 +52,9 @@ export function TokenGate({ onSubmit }: TokenGateProps) {
           value={value}
           onChange={(event) => setValue(event.target.value)}
           placeholder="paste token"
-          className="mt-2 w-full rounded-md border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-sm text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none"
+          // text-base below `sm` so iOS does not zoom on focus (see
+          // TextField). This is the first field anyone touches on a phone.
+          className="mt-2 w-full rounded-md border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-base text-fog-100 placeholder:text-fog-400/50 focus:border-tungsten-500 focus:outline-none sm:text-sm"
         />
         <button
           data-testid="login-token-submit"

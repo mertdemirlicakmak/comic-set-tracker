@@ -14,8 +14,14 @@ interface TextFieldProps {
   error?: string;
 }
 
+// text-base below `sm`, not text-sm: iOS Safari zooms the whole page when a
+// focused control's font-size is under 16px, which pushes the field's right
+// edge (and this component's character counter) off-screen and makes the
+// caret unfollowable while typing. 14px from `sm` up keeps §7.3's density
+// everywhere the zoom cannot happen. Every text-entry control in the app
+// carries this pair — do not "tidy" it back to a single size.
 const base =
-  "mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-sm text-fog-100 placeholder:text-fog-400/50 focus:outline-none";
+  "mt-2 w-full rounded-md border bg-ink-900 px-3 py-2 text-base text-fog-100 placeholder:text-fog-400/50 focus:outline-none sm:text-sm";
 
 export function TextField({
   label,

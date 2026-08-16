@@ -52,7 +52,8 @@ export function DurationField({
           placeholder="4:30"
           autoComplete="off"
           onChange={(event) => onChange(event.target.value)}
-          className={`w-24 rounded-md border bg-ink-900 px-3 py-2 text-center font-mono text-sm tabular-nums text-fog-100 placeholder:text-fog-400/50 focus:outline-none ${border}`}
+          // text-base below `sm` so iOS does not zoom on focus (see TextField).
+          className={`w-24 rounded-md border bg-ink-900 px-3 py-2 text-center font-mono text-base tabular-nums text-fog-100 placeholder:text-fog-400/50 focus:outline-none sm:text-sm ${border}`}
         />
         <p className="font-mono text-[11px] text-fog-400">
           {bad ? hint : echo(parsed)}
