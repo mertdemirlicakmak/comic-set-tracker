@@ -25,7 +25,7 @@ export function DurationField({
   onChange,
   error,
   label = "Runtime",
-  hint = "mm:ss, up to 120:00",
+  hint = "mm:ss — 1:30, 1.30 and 1,30 all work, up to 120:00",
   maxSec = LIMITS.durationMaxSec,
 }: DurationFieldProps) {
   const parsed = parseDuration(value, maxSec);
@@ -47,7 +47,11 @@ export function DurationField({
           id={testId}
           data-testid={testId}
           type="text"
-          inputMode="numeric"
+          // decimal, not numeric: the numeric pad on a phone is digits and
+          // nothing else, so a runtime could not be typed at all — no colon,
+          // no way to say 1:30. The decimal pad adds the one separator key
+          // this locale has, and parseDuration accepts both "." and ",".
+          inputMode="decimal"
           value={value}
           placeholder="4:30"
           autoComplete="off"

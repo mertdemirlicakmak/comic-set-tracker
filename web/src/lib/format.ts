@@ -5,7 +5,15 @@ import { LIMITS } from "./validate";
 // Durations are typed the way a comic says them: "4:30" is four and a half
 // minutes, and a bare "4" is four minutes, not four seconds. Seconds are what
 // the wire carries (estimated_duration_sec), so parse in one place.
-const DURATION = /^(\d{1,3})(?::([0-5]\d))?$/;
+//
+// "." and "," are separators too, because a phone has no colon: inputMode
+// numeric/decimal puts a digits-only pad on screen with at most a decimal key
+// — a comma in tr-TR, a full stop in en-US — and a runtime that can only be
+// typed on a laptop is a runtime nobody enters. So "1.30" and "1,30" mean what
+// "1:30" means. They are NOT decimal fractions: "1.5" is not 90 seconds, it is
+// a half-typed "1:5_" and stays invalid until the second digit lands, which is
+// what DurationField's live echo shows while you type.
+const DURATION = /^(\d{1,3})(?:[:.,]([0-5]\d))?$/;
 
 // Returns whole seconds, or null when the text is not a duration this app
 // would accept — including over the proto's cap, so the form can say so

@@ -6,10 +6,10 @@ import { ErrorNote } from "../components/ErrorNote";
 import { FieldError } from "../components/FieldError";
 import { TagPicker } from "../components/TagPicker";
 import { TextField } from "../components/TextField";
-import { fieldErrorFor, fieldErrors } from "../lib/errors";
+import { fieldErrorFor, fieldErrors, withoutField } from "../lib/errors";
 import { parseDuration } from "../lib/format";
 import { useCreateBit } from "../lib/queries";
-import { LIMITS, overLimit } from "../lib/validate";
+import { LIMITS, overLimit, unaddedTag } from "../lib/validate";
 
 // Capturing material, not classifying it: there is no status control here on
 // purpose (spec §4.1 — a new bit is a draft). The body is the tall field
@@ -24,6 +24,10 @@ export function CreateBitScreen() {
   const [duration, setDuration] = useState("");
   const [body, setBody] = useState("");
   const [tagIds, setTagIds] = useState<string[]>([]);
+  // The tag box's text lives here so the submit can refuse to leave it behind
+  // (see TagPicker) — a typed-but-unadded tag is work, and dropping it was
+  // indistinguishable from tagging being broken.
+  const [tagSearch, setTagSearch] = useState("");
   const [local, setLocal] = useState(new Map<string, string>());
 
   // Keyed by the proto field path both sides speak, so a local complaint and
@@ -54,8 +58,11 @@ export function CreateBitScreen() {
     if (seconds === null) {
       problems.set(
         "estimated_duration_sec",
-        "Runtime reads as mm:ss, up to 120:00. Leave it empty if it is not timed.",
+        "Runtime reads as mm:ss, up to 120:00 — 1.30 and 1,30 work too. Leave it empty if it is not timed.",
       );
+    }
+    if (tagSearch.trim() !== "") {
+      problems.set("tag_ids", unaddedTag(tagSearch));
     }
     setLocal(problems);
     if (problems.size > 0 || seconds === null) {
@@ -129,7 +136,18 @@ export function CreateBitScreen() {
       />
 
       <div>
-        <TagPicker screen="bit-new" value={tagIds} onChange={setTagIds} />
+        <TagPicker
+          screen="bit-new"
+          value={tagIds}
+          onChange={setTagIds}
+          search={tagSearch}
+          onSearchChange={(next) => {
+            setTagSearch(next);
+            // The complaint under this control is about text left in the box.
+            // Touching the box answers it; the next submit re-decides.
+            setLocal((prev) => withoutField(prev, "tag_ids"));
+          }}
+        />
         <FieldError
           testId="bit-new-tags-error"
           message={fieldErrorFor(errors, "tag_ids")}

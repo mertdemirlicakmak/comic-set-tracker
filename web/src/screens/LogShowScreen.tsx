@@ -159,7 +159,27 @@ export function LogShowScreen() {
             </div>
           )}
 
-          {queue.some((log) => log.showId === show.id) ? (
+          {show.logged ? (
+            // Said before the taps, not after them. One log per show (spec
+            // §6.5), so a set tapped out on a screen like this could only ever
+            // earn a failed_precondition at submit — 40 taps for a refusal.
+            <div className="rounded-md border border-ok-400/40 bg-ok-400/[0.07] px-3 py-2.5">
+              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-ok-400">
+                Already logged
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-fog-200">
+                This night is on the record. One log per show in v1 —
+                correcting one arrives in v1.5.
+              </p>
+              <Link
+                data-testid="log-logged-show-link"
+                to={`/shows/${show.id}`}
+                className="mt-2 inline-block font-mono text-[11px] uppercase tracking-wider text-fog-400 transition-colors hover:text-tungsten-300"
+              >
+                Read what was recorded
+              </Link>
+            </div>
+          ) : queue.some((log) => log.showId === show.id) ? (
             <p className="rounded-md border border-ink-700 bg-ink-900 px-3 py-2.5 text-xs leading-relaxed text-fog-400">
               This show&rsquo;s log is already written and waiting above — one
               log per show (spec §6.5). Discard it there if it was a mistake.

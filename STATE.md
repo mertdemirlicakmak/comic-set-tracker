@@ -35,6 +35,11 @@ that is code rather than field work.
 
 ## Mid-flight
 
+**Four bugs from the first week of phone use are fixed and unreleased** —
+duration entry, tag loss, no `DeleteShow`, and a log nothing could read back
+(spec §13, decisions 49–52). No migration; the deployed instance needs a
+rebuilt image and nothing else. Milestone 4 should re-run against them.
+
 Deployed and running on minikube: app + Postgres + backup CronJob in the
 `setlist` namespace, hardened (non-root, read-only rootfs, caps dropped —
 verified the PDF export still works under it). Reachable via
@@ -42,13 +47,14 @@ verified the PDF export still works under it). Reachable via
 
 ## Known broken / deferred
 
-- **The deployed app holds none of the real material — this blocks milestone
-  4.** The cluster database has 8 synthetic bits and one seeded setlist. The
-  19 real bits and the actual sets (`fade 15`, `Açılış Seti — Kadıköy`,
-  `Saturday headline`) exist only in the local compose database, which nothing
-  backs up and no phone can reach. Move them before the gig: `pg_dump` from
-  compose, `pg_restore` into the cluster — the same path `restore-drill.sh`
-  already exercises.
+- **The real material is not where this file said it was.** As of 2026-08-17
+  the local compose database holds 4 bits (the Turkish ones written on the
+  phone), one venue list, one setlist named `Set`, and one logged show — not
+  the 19 real bits and the three named sets (`fade 15`, `Açılış Seti —
+  Kadıköy`, `Saturday headline`). Either those moved to the Mac mini or they
+  went with a recreated volume. Find out which **before** trusting any dump,
+  and note that nothing backs up whichever copy is the real one. This still
+  blocks milestone 4.
 - iOS Safari renders the exported PDF instead of saving it (confirmed on a
   handset). `saveBlob`'s `blob:` URL carries no headers, so the server's
   `Content-Disposition: attachment` never arrives and only `download` is left,
@@ -59,10 +65,11 @@ verified the PDF export still works under it). Reachable via
   Decide at milestone 8 whether the convention covers non-interactive text.
 - The builder's save state is per-tab; same for the log queue (localStorage,
   no cross-tab listener). Fine for one user, known lie if that changes.
-- Whether a show is already logged is not on the wire: the log flow finds out
-  at submit, and the shows list cannot mark logged shows. `Show.logged_at` is
-  an additive v1.5 candidate, sharing next free field number 9 with the
-  deferred `actual_duration_sec`; whichever lands first takes 9.
+- Bit status is still only settable from the edit screen, so every bit created
+  on the phone reads "draft" in the library. That is spec §4.1 working as
+  written (create captures, it does not classify) — but a week of use says the
+  promotion step is not being found. Decide whether the chip itself should be
+  the control before adding a status picker to the create form.
 - `TestService.Seed` is still Unimplemented. When it lands it must go through
   `internal/store`'s queries, never raw SQL.
 - `dbtest` does not sweep test databases leaked by a SIGKILLed run against a
@@ -95,4 +102,6 @@ _Settled ones get promoted into `setlist-spec.md` §13; these are provisional._
 
 _Promoted to spec §13 this milestone: the LogShow key fallback, the retry
 queue's terminal/weather split, the outcome palette rule, and single-replica
-`Recreate` (42–45)._
+`Recreate` (42–45). Then, from the first week of phone use: `DeleteShow`'s
+line at the log, `Show.logged` as a bool, duration separators, and the tag-box
+submit guard (49–52)._

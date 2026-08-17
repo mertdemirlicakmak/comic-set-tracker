@@ -12,6 +12,7 @@ syntax = "proto3";
 package setlist.v1;
 
 import "buf/validate/validate.proto";
+import "setlist/v1/bit.proto";
 import "setlist/v1/common.proto";
 
 // ShowService manages shows and the one-shot log flow.
@@ -28,6 +29,11 @@ service ShowService {
 
   // UpdateShow updates a show's details.
   rpc UpdateShow(UpdateShowRequest) returns (UpdateShowResponse);
+
+  // DeleteShow deletes a show that was never logged — a mistyped date, a
+  // booking that fell through. A logged show is the durable record and is
+  // refused with failed_precondition; correcting a logged night is v1.5.
+  rpc DeleteShow(DeleteShowRequest) returns (DeleteShowResponse);
 
   // LogShow atomically records what happened at a show (spec §6.5).
   // Entries list performed bits only, in setlist order; setlist members
@@ -79,6 +85,17 @@ message Show {
   optional AudienceSizeBucket audience_size_bucket = 7 [(buf.validate.field).enum.defined_only = true];
 
   optional string notes = 8 [(buf.validate.field).string.max_len = 5000];
+
+  // True once LogShow has written this show's log. Derived server-side from
+  // the key that wrote it — v1 allows one log per show (spec §6.5), so this
+  // is the whole of "was tonight written down". It is on Show rather than
+  // only on GetShowResponse because the shows list has to say so, and
+  // ListShows returns nothing else.
+  //
+  // A bool, not a logged_at timestamp: nothing records WHEN a log was
+  // written, and a fabricated instant would be worse than the fact. A real
+  // logged_at is additive later, at the next free number.
+  bool logged = 9;
 }
 
 message CreateShowRequest {
@@ -131,6 +148,20 @@ message GetShowRequest {
 
 message GetShowResponse {
   Show show = 1;
+
+  // The log as recorded, in position order, derived cut rows included —
+  // exactly what LogShow returned. Empty when the show is not logged, which
+  // is the same fact Show.logged states.
+  repeated Performance performances = 2 [(buf.validate.field).repeated.max_items = 400];
+
+  // Every bit named by performances, once each, so a show's log renders in
+  // one round trip. Ids on the wire with the names looked up by the screen is
+  // the rule for a show's venue and setlist (spec §4.1); a performance is the
+  // one place that lookup cannot be served from a list the screen already
+  // has, because a logged bit may since have been archived out of it.
+  //
+  // Empty when performances is empty.
+  repeated Bit bits = 3 [(buf.validate.field).repeated.max_items = 400];
 }
 
 message ListShowsRequest {
@@ -219,6 +250,15 @@ message UpdateShowRequest {
 message UpdateShowResponse {
   Show show = 1;
 }
+
+message DeleteShowRequest {
+  string show_id = 1 [(buf.validate.field).string.uuid = true];
+
+  // Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+  string idempotency_key = 2 [(buf.validate.field).string.max_len = 64];
+}
+
+message DeleteShowResponse {}
 
 message LogShowRequest {
   string show_id = 1 [(buf.validate.field).string.uuid = true];

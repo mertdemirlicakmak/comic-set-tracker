@@ -44,7 +44,16 @@ export function ShowRow({
               : " · no setlist attached"}
           </p>
         </div>
-        {isToday && (
+        {/* Whether the night was written down is the one thing this list is
+            asked after the fact, and until Show.logged existed it could not
+            answer — a logged set looked exactly like an unlogged one, which
+            reads as "the log did not save". */}
+        {show.logged && (
+          <span className="inline-flex items-center rounded border border-ok-400/50 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-ok-400">
+            logged
+          </span>
+        )}
+        {isToday && !show.logged && (
           <span className="inline-flex items-center rounded border border-tungsten-500/50 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-tungsten-300">
             tonight
           </span>

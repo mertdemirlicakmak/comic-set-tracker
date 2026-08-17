@@ -98,6 +98,24 @@ func (q *Queries) CreateShow(ctx context.Context, arg CreateShowParams) (Show, e
 	return i, err
 }
 
+const deleteShow = `-- name: DeleteShow :execrows
+DELETE FROM shows WHERE id = $1
+`
+
+// Only ever reached after GetShowForUpdate has established the show exists and
+// carries no log_idempotency_key, so the row count is a backstop rather than
+// the check: an unlogged show has no performances (LogShow writes the rows and
+// stamps the key in one transaction), and performances.show_id is RESTRICT, so
+// a show with a log cannot be deleted here even if the caller skipped the
+// guard.
+func (q *Queries) DeleteShow(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteShow, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getShow = `-- name: GetShow :one
 SELECT id, venue_id, setlist_id, date, show_type, slot_duration_sec, audience_size_bucket, notes, log_idempotency_key FROM shows WHERE id = $1
 `

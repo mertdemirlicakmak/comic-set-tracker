@@ -17,9 +17,10 @@ import (
 // ShowService implements setlist.v1.ShowService, including the one-shot log
 // flow (spec §6.5).
 //
-// There is no DeleteShow: a show is the durable record, which is also why
-// shows.setlist_id is ON DELETE SET NULL rather than RESTRICT — the plan can
-// be deleted, what happened cannot.
+// DeleteShow exists but stops at the log: an unlogged show is a plan and a
+// plan can be wrong (a mistyped date, a booking that fell through), while a
+// logged show is the durable record. That is the same line shows.setlist_id's
+// ON DELETE SET NULL draws — the plan can be deleted, what happened cannot.
 type ShowService struct {
 	store *store.Store
 }
@@ -95,6 +96,9 @@ func (s *ShowService) CreateShow(
 	return connect.NewResponse(&setlistv1.CreateShowResponse{Show: show}), nil
 }
 
+// GetShow returns a show and, once it has been logged, the log itself: the
+// performance rows in position order plus the bits they name. A log nobody can
+// read back is indistinguishable from one that was never written.
 func (s *ShowService) GetShow(
 	ctx context.Context,
 	req *connect.Request[setlistv1.GetShowRequest],
@@ -116,7 +120,69 @@ func (s *ShowService) GetShow(
 	if err != nil {
 		return nil, internalError("loading show", err)
 	}
-	return connect.NewResponse(&setlistv1.GetShowResponse{Show: show}), nil
+	resp := &setlistv1.GetShowResponse{Show: show}
+
+	// An unlogged show has no performance rows — LogShow writes them and
+	// stamps the key in one transaction — so the two extra queries below are
+	// skipped rather than run to learn nothing.
+	if row.LogIdempotencyKey == nil {
+		return connect.NewResponse(resp), nil
+	}
+
+	performances, err := s.store.Q().ListPerformancesForShow(ctx, showID)
+	if err != nil {
+		return nil, toConnectError(err, "loading show")
+	}
+	resp.Performances, err = performancesToProto(performances)
+	if err != nil {
+		return nil, internalError("loading show", err)
+	}
+	resp.Bits, err = s.bitsForPerformances(ctx, performances)
+	if err != nil {
+		return nil, toConnectError(err, "loading show")
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// bitsForPerformances loads the bits a log names. Two queries for the whole
+// log — the bits, then their tags — never one per row, the same rule ListBits
+// follows.
+//
+// No de-duplication: performances is UNIQUE on (show_id, bit_id), so a bit
+// appears at most once in a show's log by construction.
+func (s *ShowService) bitsForPerformances(
+	ctx context.Context,
+	rows []store.Performance,
+) ([]*setlistv1.Bit, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+
+	bitIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		bitIDs = append(bitIDs, row.BitID)
+	}
+
+	bitRows, err := s.store.Q().ListBitsByIDs(ctx, bitIDs)
+	if err != nil {
+		return nil, fmt.Errorf("loading logged bits: %w", err)
+	}
+	tagRows, err := s.store.Q().ListTagsForBits(ctx, bitIDs)
+	if err != nil {
+		return nil, fmt.Errorf("loading logged bits' tags: %w", err)
+	}
+	tagsByBit := groupTagsByBit(tagRows)
+
+	bits := make([]*setlistv1.Bit, 0, len(bitRows))
+	for _, row := range bitRows {
+		bit, err := bitToProto(row, tagsByBit[row.ID])
+		if err != nil {
+			return nil, err
+		}
+		bits = append(bits, bit)
+	}
+	return bits, nil
 }
 
 // ListShows lists shows newest date first, filterable by venue and date range.
@@ -263,6 +329,54 @@ func (s *ShowService) UpdateShow(
 		return nil, internalError("updating show", err)
 	}
 	return connect.NewResponse(&setlistv1.UpdateShowResponse{Show: show}), nil
+}
+
+// DeleteShow deletes a show that was never logged. A logged one is refused:
+// the log is the record of a night, and v1 has no way to write it a second
+// time (spec §6.5), so deleting it would be a hole nothing could fill.
+//
+// The check and the delete share the row lock LogShow takes, which is what
+// stops a log landing between them — without it a set could be logged from the
+// parking lot at the same moment the show it belongs to is deleted from a
+// laptop, and the delete would win against a show that had just become a
+// record.
+func (s *ShowService) DeleteShow(
+	ctx context.Context,
+	req *connect.Request[setlistv1.DeleteShowRequest],
+) (*connect.Response[setlistv1.DeleteShowResponse], error) {
+	showID, err := parseUUID("show_id", req.Msg.GetShowId())
+	if err != nil {
+		return nil, err
+	}
+
+	txErr := s.store.InTx(ctx, func(q *store.Queries) error {
+		current, err := q.GetShowForUpdate(ctx, showID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return notFound("show_id", "show not found")
+			}
+			return fmt.Errorf("locking show: %w", err)
+		}
+		if current.LogIdempotencyKey != nil {
+			return failedPrecondition("show_id",
+				"this show is logged; a logged night is the record and v1 cannot delete it")
+		}
+
+		deleted, err := q.DeleteShow(ctx, showID)
+		if err != nil {
+			return fmt.Errorf("deleting show: %w", err)
+		}
+		if deleted == 0 {
+			// Unreachable: the lock above holds the row for this transaction.
+			return fmt.Errorf("show %s vanished between the lock and the delete", showID)
+		}
+		return nil
+	})
+	if txErr != nil {
+		return nil, toConnectError(txErr, "deleting show")
+	}
+
+	return connect.NewResponse(&setlistv1.DeleteShowResponse{}), nil
 }
 
 // LogShow atomically records what happened at a show (spec §6.5).

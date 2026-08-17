@@ -90,7 +90,7 @@ export function ShowForm({
     if (seconds === null) {
       problems.set(
         "slot_duration_sec",
-        "The slot reads as mm:ss, up to 360:00. Leave it empty if it is open-ended.",
+        "The slot reads as mm:ss, up to 360:00 — 1.30 and 1,30 work too. Leave it empty if it is open-ended.",
       );
     }
     if (overLimit(notes, LIMITS.showNotesMax)) {
@@ -158,7 +158,7 @@ export function ShowForm({
         />
         <DurationField
           label="Slot"
-          hint="mm:ss, up to 360:00"
+          hint="mm:ss — 1:30, 1.30 and 1,30 all work, up to 360:00"
           testId={`${screen}-slot-input`}
           value={slot}
           onChange={setSlot}

@@ -240,6 +240,47 @@ func (q *Queries) ListBits(ctx context.Context, arg ListBitsParams) ([]Bit, erro
 	return items, nil
 }
 
+const listBitsByIDs = `-- name: ListBitsByIDs :many
+SELECT id, title, premise, estimated_duration_sec, status, current_version_id, created_at, archived_at FROM bits WHERE id = ANY($1::uuid[]) ORDER BY id
+`
+
+// The bits a show's log names, for GetShow's performances (spec §6.5). Not
+// ListBits with a filter: a logged bit may since have been archived or dropped
+// from any list the screen holds, and the record still has to render its
+// title. Archived bits are therefore included, exactly as ListExistingBitIDs
+// includes them and for the same reason.
+//
+// Ordered so a response is byte-stable across calls; the caller looks rows up
+// by id, so the order itself carries no meaning.
+func (q *Queries) ListBitsByIDs(ctx context.Context, bitIds []uuid.UUID) ([]Bit, error) {
+	rows, err := q.db.Query(ctx, listBitsByIDs, bitIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Bit{}
+	for rows.Next() {
+		var i Bit
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Premise,
+			&i.EstimatedDurationSec,
+			&i.Status,
+			&i.CurrentVersionID,
+			&i.CreatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExistingBitIDs = `-- name: ListExistingBitIDs :many
 SELECT id FROM bits WHERE id = ANY($1::uuid[])
 `

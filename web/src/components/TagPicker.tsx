@@ -13,6 +13,13 @@ interface TagPickerProps {
   screen: string;
   value: string[];
   onChange: (next: string[]) => void;
+  // The text in the box, owned by the FORM rather than by this component.
+  // Typing a tag and then tapping Save is the obvious way to use this control
+  // and it used to lose the word silently — the box looks like a committed
+  // chip until the bit comes back untagged. The form can only refuse a submit
+  // it can see, so the half-finished text lives where the submit does.
+  search: string;
+  onSearchChange: (next: string) => void;
 }
 
 // Tag assignment is a complete-replace list on CreateBit/UpdateBit
@@ -20,8 +27,13 @@ interface TagPickerProps {
 // Tags must pre-exist, which is why creating one is inline here rather than
 // on a screen of its own — being sent elsewhere mid-sentence to invent a word
 // is how tag vocabularies end up with "callback" and "call-back".
-export function TagPicker({ screen, value, onChange }: TagPickerProps) {
-  const [search, setSearch] = useState("");
+export function TagPicker({
+  screen,
+  value,
+  onChange,
+  search,
+  onSearchChange,
+}: TagPickerProps) {
   const [createError, setCreateError] = useState<unknown>(null);
   const queryClient = useQueryClient();
   const createTag = useCreateTag();
@@ -54,7 +66,7 @@ export function TagPicker({ screen, value, onChange }: TagPickerProps) {
       return;
     }
     onChange([...value, tagId]);
-    setSearch("");
+    onSearchChange("");
   }
 
   async function createAndSelect(name: string) {
@@ -123,7 +135,7 @@ export function TagPicker({ screen, value, onChange }: TagPickerProps) {
         placeholder={full ? "50 tags is the limit" : "find or add a tag"}
         autoComplete="off"
         disabled={full}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(event) => onSearchChange(event.target.value)}
         onKeyDown={(event) => {
           // Enter must never reach an enclosing form: on the create screen
           // that would submit a half-written bit.

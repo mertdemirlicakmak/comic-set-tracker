@@ -171,8 +171,18 @@ type Show struct {
 	// Recorded at show creation, never during the log flow (spec §4.1).
 	AudienceSizeBucket *AudienceSizeBucket `protobuf:"varint,7,opt,name=audience_size_bucket,json=audienceSizeBucket,proto3,enum=setlist.v1.AudienceSizeBucket,oneof" json:"audience_size_bucket,omitempty"`
 	Notes              *string             `protobuf:"bytes,8,opt,name=notes,proto3,oneof" json:"notes,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// True once LogShow has written this show's log. Derived server-side from
+	// the key that wrote it — v1 allows one log per show (spec §6.5), so this
+	// is the whole of "was tonight written down". It is on Show rather than
+	// only on GetShowResponse because the shows list has to say so, and
+	// ListShows returns nothing else.
+	//
+	// A bool, not a logged_at timestamp: nothing records WHEN a log was
+	// written, and a fabricated instant would be worse than the fact. A real
+	// logged_at is additive later, at the next free number.
+	Logged        bool `protobuf:"varint,9,opt,name=logged,proto3" json:"logged,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Show) Reset() {
@@ -259,6 +269,13 @@ func (x *Show) GetNotes() string {
 		return *x.Notes
 	}
 	return ""
+}
+
+func (x *Show) GetLogged() bool {
+	if x != nil {
+		return x.Logged
+	}
+	return false
 }
 
 type CreateShowRequest struct {
@@ -456,8 +473,20 @@ func (x *GetShowRequest) GetShowId() string {
 }
 
 type GetShowResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Show          *Show                  `protobuf:"bytes,1,opt,name=show,proto3" json:"show,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Show  *Show                  `protobuf:"bytes,1,opt,name=show,proto3" json:"show,omitempty"`
+	// The log as recorded, in position order, derived cut rows included —
+	// exactly what LogShow returned. Empty when the show is not logged, which
+	// is the same fact Show.logged states.
+	Performances []*Performance `protobuf:"bytes,2,rep,name=performances,proto3" json:"performances,omitempty"`
+	// Every bit named by performances, once each, so a show's log renders in
+	// one round trip. Ids on the wire with the names looked up by the screen is
+	// the rule for a show's venue and setlist (spec §4.1); a performance is the
+	// one place that lookup cannot be served from a list the screen already
+	// has, because a logged bit may since have been archived out of it.
+	//
+	// Empty when performances is empty.
+	Bits          []*Bit `protobuf:"bytes,3,rep,name=bits,proto3" json:"bits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -495,6 +524,20 @@ func (*GetShowResponse) Descriptor() ([]byte, []int) {
 func (x *GetShowResponse) GetShow() *Show {
 	if x != nil {
 		return x.Show
+	}
+	return nil
+}
+
+func (x *GetShowResponse) GetPerformances() []*Performance {
+	if x != nil {
+		return x.Performances
+	}
+	return nil
+}
+
+func (x *GetShowResponse) GetBits() []*Bit {
+	if x != nil {
+		return x.Bits
 	}
 	return nil
 }
@@ -794,6 +837,95 @@ func (x *UpdateShowResponse) GetShow() *Show {
 	return nil
 }
 
+type DeleteShowRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ShowId string                 `protobuf:"bytes,1,opt,name=show_id,json=showId,proto3" json:"show_id,omitempty"`
+	// Present on every mutating RPC; enforced only on LogShow in v1 (spec §6.1).
+	IdempotencyKey string `protobuf:"bytes,2,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *DeleteShowRequest) Reset() {
+	*x = DeleteShowRequest{}
+	mi := &file_setlist_v1_show_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteShowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteShowRequest) ProtoMessage() {}
+
+func (x *DeleteShowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_setlist_v1_show_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteShowRequest.ProtoReflect.Descriptor instead.
+func (*DeleteShowRequest) Descriptor() ([]byte, []int) {
+	return file_setlist_v1_show_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DeleteShowRequest) GetShowId() string {
+	if x != nil {
+		return x.ShowId
+	}
+	return ""
+}
+
+func (x *DeleteShowRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type DeleteShowResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteShowResponse) Reset() {
+	*x = DeleteShowResponse{}
+	mi := &file_setlist_v1_show_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteShowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteShowResponse) ProtoMessage() {}
+
+func (x *DeleteShowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_setlist_v1_show_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteShowResponse.ProtoReflect.Descriptor instead.
+func (*DeleteShowResponse) Descriptor() ([]byte, []int) {
+	return file_setlist_v1_show_proto_rawDescGZIP(), []int{10}
+}
+
 type LogShowRequest struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	ShowId string                 `protobuf:"bytes,1,opt,name=show_id,json=showId,proto3" json:"show_id,omitempty"`
@@ -813,7 +945,7 @@ type LogShowRequest struct {
 
 func (x *LogShowRequest) Reset() {
 	*x = LogShowRequest{}
-	mi := &file_setlist_v1_show_proto_msgTypes[9]
+	mi := &file_setlist_v1_show_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -825,7 +957,7 @@ func (x *LogShowRequest) String() string {
 func (*LogShowRequest) ProtoMessage() {}
 
 func (x *LogShowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_setlist_v1_show_proto_msgTypes[9]
+	mi := &file_setlist_v1_show_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -838,7 +970,7 @@ func (x *LogShowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogShowRequest.ProtoReflect.Descriptor instead.
 func (*LogShowRequest) Descriptor() ([]byte, []int) {
-	return file_setlist_v1_show_proto_rawDescGZIP(), []int{9}
+	return file_setlist_v1_show_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *LogShowRequest) GetShowId() string {
@@ -889,7 +1021,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_setlist_v1_show_proto_msgTypes[10]
+	mi := &file_setlist_v1_show_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1033,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_setlist_v1_show_proto_msgTypes[10]
+	mi := &file_setlist_v1_show_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1046,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_setlist_v1_show_proto_rawDescGZIP(), []int{10}
+	return file_setlist_v1_show_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LogEntry) GetBitId() string {
@@ -950,7 +1082,7 @@ type LogShowResponse struct {
 
 func (x *LogShowResponse) Reset() {
 	*x = LogShowResponse{}
-	mi := &file_setlist_v1_show_proto_msgTypes[11]
+	mi := &file_setlist_v1_show_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -962,7 +1094,7 @@ func (x *LogShowResponse) String() string {
 func (*LogShowResponse) ProtoMessage() {}
 
 func (x *LogShowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_setlist_v1_show_proto_msgTypes[11]
+	mi := &file_setlist_v1_show_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -975,7 +1107,7 @@ func (x *LogShowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogShowResponse.ProtoReflect.Descriptor instead.
 func (*LogShowResponse) Descriptor() ([]byte, []int) {
-	return file_setlist_v1_show_proto_rawDescGZIP(), []int{11}
+	return file_setlist_v1_show_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *LogShowResponse) GetShow() *Show {
@@ -997,7 +1129,7 @@ var File_setlist_v1_show_proto protoreflect.FileDescriptor
 const file_setlist_v1_show_proto_rawDesc = "" +
 	"\n" +
 	"\x15setlist/v1/show.proto\x12\n" +
-	"setlist.v1\x1a\x1bbuf/validate/validate.proto\x1a\x17setlist/v1/common.proto\"\x9a\x06\n" +
+	"setlist.v1\x1a\x1bbuf/validate/validate.proto\x1a\x14setlist/v1/bit.proto\x1a\x17setlist/v1/common.proto\"\xb2\x06\n" +
 	"\x04Show\x12\x18\n" +
 	"\x02id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x02id\x12#\n" +
 	"\bvenue_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\avenueId\x12,\n" +
@@ -1009,7 +1141,8 @@ const file_setlist_v1_show_proto_rawDesc = "" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\bshowType\x127\n" +
 	"\x11slot_duration_sec\x18\x06 \x01(\x05B\v\xbaH\b\x1a\x06\x18\xe0\xa8\x01(\x00R\x0fslotDurationSec\x12_\n" +
 	"\x14audience_size_bucket\x18\a \x01(\x0e2\x1e.setlist.v1.AudienceSizeBucketB\b\xbaH\x05\x82\x01\x02\x10\x01H\x01R\x12audienceSizeBucket\x88\x01\x01\x12#\n" +
-	"\x05notes\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x88'H\x02R\x05notes\x88\x01\x01B\r\n" +
+	"\x05notes\x18\b \x01(\tB\b\xbaH\x05r\x03\x18\x88'H\x02R\x05notes\x88\x01\x01\x12\x16\n" +
+	"\x06logged\x18\t \x01(\bR\x06loggedB\r\n" +
 	"\v_setlist_idB\x17\n" +
 	"\x15_audience_size_bucketB\b\n" +
 	"\x06_notes\"\xc1\x06\n" +
@@ -1032,9 +1165,11 @@ const file_setlist_v1_show_proto_rawDesc = "" +
 	"\x12CreateShowResponse\x12$\n" +
 	"\x04show\x18\x01 \x01(\v2\x10.setlist.v1.ShowR\x04show\"3\n" +
 	"\x0eGetShowRequest\x12!\n" +
-	"\ashow_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06showId\"7\n" +
+	"\ashow_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06showId\"\xaf\x01\n" +
 	"\x0fGetShowResponse\x12$\n" +
-	"\x04show\x18\x01 \x01(\v2\x10.setlist.v1.ShowR\x04show\"\xcb\a\n" +
+	"\x04show\x18\x01 \x01(\v2\x10.setlist.v1.ShowR\x04show\x12F\n" +
+	"\fperformances\x18\x02 \x03(\v2\x17.setlist.v1.PerformanceB\t\xbaH\x06\x92\x01\x03\x10\x90\x03R\fperformances\x12.\n" +
+	"\x04bits\x18\x03 \x03(\v2\x0f.setlist.v1.BitB\t\xbaH\x06\x92\x01\x03\x10\x90\x03R\x04bits\"\xcb\a\n" +
 	"\x10ListShowsRequest\x12'\n" +
 	"\tpage_size\x18\x01 \x01(\x05B\n" +
 	"\xbaH\a\x1a\x05\x18\xc8\x01(\x00R\bpageSize\x12'\n" +
@@ -1075,7 +1210,11 @@ const file_setlist_v1_show_proto_rawDesc = "" +
 	"\x15_audience_size_bucketB\b\n" +
 	"\x06_notes\":\n" +
 	"\x12UpdateShowResponse\x12$\n" +
-	"\x04show\x18\x01 \x01(\v2\x10.setlist.v1.ShowR\x04show\"\xe1\x02\n" +
+	"\x04show\x18\x01 \x01(\v2\x10.setlist.v1.ShowR\x04show\"h\n" +
+	"\x11DeleteShowRequest\x12!\n" +
+	"\ashow_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06showId\x120\n" +
+	"\x0fidempotency_key\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x18@R\x0eidempotencyKey\"\x14\n" +
+	"\x12DeleteShowResponse\"\xe1\x02\n" +
 	"\x0eLogShowRequest\x12!\n" +
 	"\ashow_id\x18\x01 \x01(\tB\b\xbaH\x05r\x03\xb0\x01\x01R\x06showId\x12'\n" +
 	"\n" +
@@ -1106,14 +1245,16 @@ const file_setlist_v1_show_proto_rawDesc = "" +
 	"\x1aAUDIENCE_SIZE_BUCKET_20_50\x10\x02\x12\x1f\n" +
 	"\x1bAUDIENCE_SIZE_BUCKET_50_100\x10\x03\x12 \n" +
 	"\x1cAUDIENCE_SIZE_BUCKET_100_250\x10\x04\x12!\n" +
-	"\x1dAUDIENCE_SIZE_BUCKET_OVER_250\x10\x052\xf9\x02\n" +
+	"\x1dAUDIENCE_SIZE_BUCKET_OVER_250\x10\x052\xc6\x03\n" +
 	"\vShowService\x12K\n" +
 	"\n" +
 	"CreateShow\x12\x1d.setlist.v1.CreateShowRequest\x1a\x1e.setlist.v1.CreateShowResponse\x12B\n" +
 	"\aGetShow\x12\x1a.setlist.v1.GetShowRequest\x1a\x1b.setlist.v1.GetShowResponse\x12H\n" +
 	"\tListShows\x12\x1c.setlist.v1.ListShowsRequest\x1a\x1d.setlist.v1.ListShowsResponse\x12K\n" +
 	"\n" +
-	"UpdateShow\x12\x1d.setlist.v1.UpdateShowRequest\x1a\x1e.setlist.v1.UpdateShowResponse\x12B\n" +
+	"UpdateShow\x12\x1d.setlist.v1.UpdateShowRequest\x1a\x1e.setlist.v1.UpdateShowResponse\x12K\n" +
+	"\n" +
+	"DeleteShow\x12\x1d.setlist.v1.DeleteShowRequest\x1a\x1e.setlist.v1.DeleteShowResponse\x12B\n" +
 	"\aLogShow\x12\x1a.setlist.v1.LogShowRequest\x1a\x1b.setlist.v1.LogShowResponseB\xad\x01\n" +
 	"\x0ecom.setlist.v1B\tShowProtoP\x01ZGgithub.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/v1;setlistv1\xa2\x02\x03SXX\xaa\x02\n" +
 	"Setlist.V1\xca\x02\n" +
@@ -1132,7 +1273,7 @@ func file_setlist_v1_show_proto_rawDescGZIP() []byte {
 }
 
 var file_setlist_v1_show_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_setlist_v1_show_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_setlist_v1_show_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_setlist_v1_show_proto_goTypes = []any{
 	(ShowType)(0),              // 0: setlist.v1.ShowType
 	(AudienceSizeBucket)(0),    // 1: setlist.v1.AudienceSizeBucket
@@ -1145,11 +1286,14 @@ var file_setlist_v1_show_proto_goTypes = []any{
 	(*ListShowsResponse)(nil),  // 8: setlist.v1.ListShowsResponse
 	(*UpdateShowRequest)(nil),  // 9: setlist.v1.UpdateShowRequest
 	(*UpdateShowResponse)(nil), // 10: setlist.v1.UpdateShowResponse
-	(*LogShowRequest)(nil),     // 11: setlist.v1.LogShowRequest
-	(*LogEntry)(nil),           // 12: setlist.v1.LogEntry
-	(*LogShowResponse)(nil),    // 13: setlist.v1.LogShowResponse
-	(Outcome)(0),               // 14: setlist.v1.Outcome
-	(*Performance)(nil),        // 15: setlist.v1.Performance
+	(*DeleteShowRequest)(nil),  // 11: setlist.v1.DeleteShowRequest
+	(*DeleteShowResponse)(nil), // 12: setlist.v1.DeleteShowResponse
+	(*LogShowRequest)(nil),     // 13: setlist.v1.LogShowRequest
+	(*LogEntry)(nil),           // 14: setlist.v1.LogEntry
+	(*LogShowResponse)(nil),    // 15: setlist.v1.LogShowResponse
+	(*Performance)(nil),        // 16: setlist.v1.Performance
+	(*Bit)(nil),                // 17: setlist.v1.Bit
+	(Outcome)(0),               // 18: setlist.v1.Outcome
 }
 var file_setlist_v1_show_proto_depIdxs = []int32{
 	0,  // 0: setlist.v1.Show.show_type:type_name -> setlist.v1.ShowType
@@ -1158,29 +1302,33 @@ var file_setlist_v1_show_proto_depIdxs = []int32{
 	1,  // 3: setlist.v1.CreateShowRequest.audience_size_bucket:type_name -> setlist.v1.AudienceSizeBucket
 	2,  // 4: setlist.v1.CreateShowResponse.show:type_name -> setlist.v1.Show
 	2,  // 5: setlist.v1.GetShowResponse.show:type_name -> setlist.v1.Show
-	2,  // 6: setlist.v1.ListShowsResponse.shows:type_name -> setlist.v1.Show
-	0,  // 7: setlist.v1.UpdateShowRequest.show_type:type_name -> setlist.v1.ShowType
-	1,  // 8: setlist.v1.UpdateShowRequest.audience_size_bucket:type_name -> setlist.v1.AudienceSizeBucket
-	2,  // 9: setlist.v1.UpdateShowResponse.show:type_name -> setlist.v1.Show
-	12, // 10: setlist.v1.LogShowRequest.entries:type_name -> setlist.v1.LogEntry
-	14, // 11: setlist.v1.LogEntry.outcome:type_name -> setlist.v1.Outcome
-	2,  // 12: setlist.v1.LogShowResponse.show:type_name -> setlist.v1.Show
-	15, // 13: setlist.v1.LogShowResponse.performances:type_name -> setlist.v1.Performance
-	3,  // 14: setlist.v1.ShowService.CreateShow:input_type -> setlist.v1.CreateShowRequest
-	5,  // 15: setlist.v1.ShowService.GetShow:input_type -> setlist.v1.GetShowRequest
-	7,  // 16: setlist.v1.ShowService.ListShows:input_type -> setlist.v1.ListShowsRequest
-	9,  // 17: setlist.v1.ShowService.UpdateShow:input_type -> setlist.v1.UpdateShowRequest
-	11, // 18: setlist.v1.ShowService.LogShow:input_type -> setlist.v1.LogShowRequest
-	4,  // 19: setlist.v1.ShowService.CreateShow:output_type -> setlist.v1.CreateShowResponse
-	6,  // 20: setlist.v1.ShowService.GetShow:output_type -> setlist.v1.GetShowResponse
-	8,  // 21: setlist.v1.ShowService.ListShows:output_type -> setlist.v1.ListShowsResponse
-	10, // 22: setlist.v1.ShowService.UpdateShow:output_type -> setlist.v1.UpdateShowResponse
-	13, // 23: setlist.v1.ShowService.LogShow:output_type -> setlist.v1.LogShowResponse
-	19, // [19:24] is the sub-list for method output_type
-	14, // [14:19] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	16, // 6: setlist.v1.GetShowResponse.performances:type_name -> setlist.v1.Performance
+	17, // 7: setlist.v1.GetShowResponse.bits:type_name -> setlist.v1.Bit
+	2,  // 8: setlist.v1.ListShowsResponse.shows:type_name -> setlist.v1.Show
+	0,  // 9: setlist.v1.UpdateShowRequest.show_type:type_name -> setlist.v1.ShowType
+	1,  // 10: setlist.v1.UpdateShowRequest.audience_size_bucket:type_name -> setlist.v1.AudienceSizeBucket
+	2,  // 11: setlist.v1.UpdateShowResponse.show:type_name -> setlist.v1.Show
+	14, // 12: setlist.v1.LogShowRequest.entries:type_name -> setlist.v1.LogEntry
+	18, // 13: setlist.v1.LogEntry.outcome:type_name -> setlist.v1.Outcome
+	2,  // 14: setlist.v1.LogShowResponse.show:type_name -> setlist.v1.Show
+	16, // 15: setlist.v1.LogShowResponse.performances:type_name -> setlist.v1.Performance
+	3,  // 16: setlist.v1.ShowService.CreateShow:input_type -> setlist.v1.CreateShowRequest
+	5,  // 17: setlist.v1.ShowService.GetShow:input_type -> setlist.v1.GetShowRequest
+	7,  // 18: setlist.v1.ShowService.ListShows:input_type -> setlist.v1.ListShowsRequest
+	9,  // 19: setlist.v1.ShowService.UpdateShow:input_type -> setlist.v1.UpdateShowRequest
+	11, // 20: setlist.v1.ShowService.DeleteShow:input_type -> setlist.v1.DeleteShowRequest
+	13, // 21: setlist.v1.ShowService.LogShow:input_type -> setlist.v1.LogShowRequest
+	4,  // 22: setlist.v1.ShowService.CreateShow:output_type -> setlist.v1.CreateShowResponse
+	6,  // 23: setlist.v1.ShowService.GetShow:output_type -> setlist.v1.GetShowResponse
+	8,  // 24: setlist.v1.ShowService.ListShows:output_type -> setlist.v1.ListShowsResponse
+	10, // 25: setlist.v1.ShowService.UpdateShow:output_type -> setlist.v1.UpdateShowResponse
+	12, // 26: setlist.v1.ShowService.DeleteShow:output_type -> setlist.v1.DeleteShowResponse
+	15, // 27: setlist.v1.ShowService.LogShow:output_type -> setlist.v1.LogShowResponse
+	22, // [22:28] is the sub-list for method output_type
+	16, // [16:22] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_setlist_v1_show_proto_init() }
@@ -1188,20 +1336,21 @@ func file_setlist_v1_show_proto_init() {
 	if File_setlist_v1_show_proto != nil {
 		return
 	}
+	file_setlist_v1_bit_proto_init()
 	file_setlist_v1_common_proto_init()
 	file_setlist_v1_show_proto_msgTypes[0].OneofWrappers = []any{}
 	file_setlist_v1_show_proto_msgTypes[1].OneofWrappers = []any{}
 	file_setlist_v1_show_proto_msgTypes[5].OneofWrappers = []any{}
 	file_setlist_v1_show_proto_msgTypes[7].OneofWrappers = []any{}
-	file_setlist_v1_show_proto_msgTypes[9].OneofWrappers = []any{}
-	file_setlist_v1_show_proto_msgTypes[10].OneofWrappers = []any{}
+	file_setlist_v1_show_proto_msgTypes[11].OneofWrappers = []any{}
+	file_setlist_v1_show_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_setlist_v1_show_proto_rawDesc), len(file_setlist_v1_show_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

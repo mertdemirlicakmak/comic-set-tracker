@@ -65,6 +65,15 @@ SET venue_id = coalesce(sqlc.narg('venue_id')::uuid, venue_id),
 WHERE id = @id
 RETURNING *;
 
+-- name: DeleteShow :execrows
+-- Only ever reached after GetShowForUpdate has established the show exists and
+-- carries no log_idempotency_key, so the row count is a backstop rather than
+-- the check: an unlogged show has no performances (LogShow writes the rows and
+-- stamps the key in one transaction), and performances.show_id is RESTRICT, so
+-- a show with a log cannot be deleted here even if the caller skipped the
+-- guard.
+DELETE FROM shows WHERE id = @id;
+
 -- name: AttachShowSetlist :one
 -- LogShow's write-back half. The logged setlist overrides the planned one
 -- (spec §4.1), and the idempotency key is stamped in the same statement so a

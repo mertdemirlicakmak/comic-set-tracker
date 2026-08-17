@@ -816,3 +816,196 @@ func TestLogShow_ArchivedBitStillLogs(t *testing.T) {
 		t.Errorf("archived bit outcome = %v", got.GetPerformances()[0].GetOutcome())
 	}
 }
+
+// Show.logged is what the shows list reads, and it has to flip on the same
+// call that writes the log — a set logged from the parking lot that still
+// reads "not logged" back at the flat is indistinguishable from one that
+// never saved.
+func TestGetShow_LoggedFlagAndTheLogItself(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	show, bitIDs := h.aLoggableShow(t, 3)
+
+	before, err := h.Shows.GetShow(h.Ctx(t), connect.NewRequest(&setlistv1.GetShowRequest{
+		ShowId: show.GetId(),
+	}))
+	if err != nil {
+		t.Fatalf("GetShow before: %v", err)
+	}
+	if before.Msg.GetShow().GetLogged() {
+		t.Error("show reads logged before anything was logged")
+	}
+	if n := len(before.Msg.GetPerformances()); n != 0 {
+		t.Errorf("unlogged show carries %d performances, want 0", n)
+	}
+	if n := len(before.Msg.GetBits()); n != 0 {
+		t.Errorf("unlogged show carries %d bits, want 0", n)
+	}
+
+	if _, err := h.logShow(t, show.GetId(), show.GetSetlistId(), "key-1",
+		[]*setlistv1.LogEntry{entry(bitIDs[1], setlistv1.Outcome_OUTCOME_KILLED)}); err != nil {
+		t.Fatalf("LogShow: %v", err)
+	}
+
+	after, err := h.Shows.GetShow(h.Ctx(t), connect.NewRequest(&setlistv1.GetShowRequest{
+		ShowId: show.GetId(),
+	}))
+	if err != nil {
+		t.Fatalf("GetShow after: %v", err)
+	}
+	if !after.Msg.GetShow().GetLogged() {
+		t.Error("show reads not logged after LogShow")
+	}
+
+	// The whole log comes back, cut rows included and in position order.
+	type row struct {
+		Position int32
+		Outcome  setlistv1.Outcome
+	}
+	var rows []row
+	for _, p := range after.Msg.GetPerformances() {
+		rows = append(rows, row{Position: p.GetPosition(), Outcome: p.GetOutcome()})
+	}
+	want := []row{
+		{Position: 1, Outcome: setlistv1.Outcome_OUTCOME_CUT},
+		{Position: 2, Outcome: setlistv1.Outcome_OUTCOME_KILLED},
+		{Position: 3, Outcome: setlistv1.Outcome_OUTCOME_CUT},
+	}
+	if diff := cmp.Diff(want, rows); diff != "" {
+		t.Errorf("performances (-want +got):\n%s", diff)
+	}
+
+	// Every bit the log names travels with it, so the screen renders titles
+	// without a second call.
+	got := make(map[string]string, len(after.Msg.GetBits()))
+	for _, bit := range after.Msg.GetBits() {
+		got[bit.GetId()] = bit.GetTitle()
+	}
+	if len(got) != len(bitIDs) {
+		t.Fatalf("log carries %d bits, want %d", len(got), len(bitIDs))
+	}
+	for i, bitID := range bitIDs {
+		if title := got[bitID]; title != fmt.Sprintf("bit %d", i+1) {
+			t.Errorf("bit %s came back as %q", bitID, title)
+		}
+	}
+}
+
+// The log outlives the library: a bit archived after the night it was
+// performed still has to render its title on that show's record.
+func TestGetShow_LogCarriesArchivedBits(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	show, bitIDs := h.aLoggableShow(t, 2)
+	if _, err := h.logShow(t, show.GetId(), show.GetSetlistId(), "key-1",
+		[]*setlistv1.LogEntry{entry(bitIDs[0], setlistv1.Outcome_OUTCOME_WORKED)}); err != nil {
+		t.Fatalf("LogShow: %v", err)
+	}
+	if _, err := h.Bits.ArchiveBit(h.Ctx(t), connect.NewRequest(&setlistv1.ArchiveBitRequest{
+		BitId: bitIDs[0],
+	})); err != nil {
+		t.Fatalf("ArchiveBit: %v", err)
+	}
+
+	got, err := h.Shows.GetShow(h.Ctx(t), connect.NewRequest(&setlistv1.GetShowRequest{
+		ShowId: show.GetId(),
+	}))
+	if err != nil {
+		t.Fatalf("GetShow: %v", err)
+	}
+	if n := len(got.Msg.GetBits()); n != 2 {
+		t.Fatalf("log carries %d bits, want 2", n)
+	}
+	for _, bit := range got.Msg.GetBits() {
+		if bit.GetTitle() == "" {
+			t.Errorf("bit %s came back with no title", bit.GetId())
+		}
+	}
+}
+
+// A show on the books is a plan, and a plan can be wrong — a mistyped date, a
+// booking that fell through. Deleting one takes it off the books entirely.
+func TestDeleteShow(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	show := h.createShow(t, showFixture{})
+
+	if _, err := h.Shows.DeleteShow(h.Ctx(t), connect.NewRequest(&setlistv1.DeleteShowRequest{
+		ShowId: show.GetId(),
+	})); err != nil {
+		t.Fatalf("DeleteShow: %v", err)
+	}
+
+	_, err := h.Shows.GetShow(h.Ctx(t), connect.NewRequest(&setlistv1.GetShowRequest{
+		ShowId: show.GetId(),
+	}))
+	wantCode(t, err, connect.CodeNotFound, "show_id")
+}
+
+// Deleting a show that was never on the books is not_found, not a silent
+// success: a delete that answers OK for an id nobody recognises hides typos.
+func TestDeleteShow_NotFound(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	_, err := h.Shows.DeleteShow(h.Ctx(t), connect.NewRequest(&setlistv1.DeleteShowRequest{
+		ShowId: "01950000-0000-7000-8000-0000000000aa",
+	}))
+	wantCode(t, err, connect.CodeNotFound, "show_id")
+}
+
+// The line DeleteShow stops at: a logged show is the record of a night, and
+// v1 cannot write that record a second time (spec §6.5).
+func TestDeleteShow_RefusesALoggedShow(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	show, bitIDs := h.aLoggableShow(t, 2)
+	if _, err := h.logShow(t, show.GetId(), show.GetSetlistId(), "key-1",
+		[]*setlistv1.LogEntry{entry(bitIDs[0], setlistv1.Outcome_OUTCOME_KILLED)}); err != nil {
+		t.Fatalf("LogShow: %v", err)
+	}
+
+	_, err := h.Shows.DeleteShow(h.Ctx(t), connect.NewRequest(&setlistv1.DeleteShowRequest{
+		ShowId: show.GetId(),
+	}))
+	wantCode(t, err, connect.CodeFailedPrecondition, "show_id")
+
+	// Still there, log and all.
+	got, err := h.Shows.GetShow(h.Ctx(t), connect.NewRequest(&setlistv1.GetShowRequest{
+		ShowId: show.GetId(),
+	}))
+	if err != nil {
+		t.Fatalf("GetShow after refused delete: %v", err)
+	}
+	if !got.Msg.GetShow().GetLogged() {
+		t.Error("show lost its logged flag")
+	}
+	if n := len(got.Msg.GetPerformances()); n != 2 {
+		t.Errorf("log has %d rows after a refused delete, want 2", n)
+	}
+}
+
+// Deleting the show a setlist was planned for leaves the setlist alone: the
+// two are separate objects and the set may be walked on again tomorrow.
+func TestDeleteShow_LeavesTheSetlistAlone(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	show, _ := h.aLoggableShow(t, 2)
+
+	if _, err := h.Shows.DeleteShow(h.Ctx(t), connect.NewRequest(&setlistv1.DeleteShowRequest{
+		ShowId: show.GetId(),
+	})); err != nil {
+		t.Fatalf("DeleteShow: %v", err)
+	}
+
+	if _, err := h.Setlists.GetSetlist(h.Ctx(t), connect.NewRequest(&setlistv1.GetSetlistRequest{
+		SetlistId: show.GetSetlistId(),
+	})); err != nil {
+		t.Fatalf("GetSetlist after deleting its show: %v", err)
+	}
+}

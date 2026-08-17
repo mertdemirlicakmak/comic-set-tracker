@@ -406,6 +406,7 @@ service ShowService {
   rpc GetShow(...)    returns (...);
   rpc ListShows(...)  returns (...);   // filter: date range, venue
   rpc UpdateShow(...) returns (...);
+  rpc DeleteShow(...) returns (...);   // unlogged shows only
   rpc LogShow(...)    returns (...);   // §6.5
 }
 ```
@@ -502,6 +503,10 @@ Semantics, pinned down:
   `failed_precondition`; a retry with the same `idempotency_key` is, of
   course, idempotent. Correcting a mis-tap is v1.5's relog-replaces flow
   (§5), not a v1 edit surface.
+- **`DeleteShow` refuses a logged show** with `failed_precondition`. An
+  unlogged show is a plan and a plan can be wrong — a mistyped date, a booking
+  that fell through — so it deletes outright. Once the log exists the show is
+  the record of a night, and v1 has no way to write that record again.
 
 ### 6.6 Response shapes
 
@@ -512,6 +517,12 @@ Pinned during milestone 0 so the frontend stays a renderer (§4.3):
 - `Setlist` carries server-computed `estimated_duration_sec` on the wire.
 - `LogShowResponse` returns the show plus **all** `Performance` rows,
   derived cuts included — the client sees exactly what was recorded.
+- `GetShowResponse` returns the same log back, plus the `Bit` each row names,
+  and is empty on both counts until the show is logged. A record that can only
+  be read in the response to the write that made it is indistinguishable from
+  one that was never written.
+- `Show.logged` is on the wire, so `ListShows` can say which nights are
+  written down without a call per row.
 - Positions are 1-based everywhere. `Setlist.version` starts at 1.
 - `idempotency_key` is schema-required (`min_len 1`) only on `LogShow`,
   matching §6.1's enforcement scope; elsewhere it may be empty.
@@ -971,6 +982,32 @@ Overrule any of these:
     rather than failing the request. The column is nullable only because the
     bit row is inserted before its first version, so this is unreachable —
     but a printout missing one body beats a 500 twenty minutes before a set.
+
+### Added after the first week of real use
+
+49. **`DeleteShow` exists, and stops at the log** (§6.5). The original rule
+    was that a show is the durable record and there is no delete at all; a
+    week of use found the hole that leaves — a show mistyped in the afternoon
+    stays on the books forever, and the books are what the log flow reads. The
+    line moved to where the record actually starts: the log.
+50. **`Show.logged` is a bool, not a `logged_at` timestamp.** Nothing records
+    *when* a log was written — `LogShow` stamps only the key that wrote it —
+    and a timestamp backfilled from the show's date would be fiction on the
+    one screen whose whole job is to be the record. A real `logged_at` is
+    additive later if the question ever gets asked.
+51. **Durations accept `.` and `,` as well as `:`.** The phone's number pad
+    has no colon: `inputMode="numeric"` puts digits and nothing else on
+    screen, so on a handset a runtime could not be typed at all — which is why
+    every bit written on the phone in week one has a runtime of zero. The
+    field is `inputMode="decimal"` and `1.30`, `1,30` and `1:30` all read as
+    1:30. They are separators, not decimal fractions: `1.5` is a half-typed
+    `1:5_`, and the field's live echo says so while you type.
+52. **A bit form refuses to submit while text sits unadded in the tag box.**
+    Tags are assigned by id and must pre-exist (§6.2), so a typed word is not
+    a tag — but it looks exactly like one, and saving over it silently is
+    indistinguishable from tagging being broken. The form names the word and
+    points at the control that would add it. No tag is ever created as a side
+    effect of saving a bit; that rule is what §6.2 is protecting.
 
 ---
 

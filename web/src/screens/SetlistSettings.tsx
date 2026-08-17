@@ -63,7 +63,7 @@ export function SetlistSettings({
     if (seconds === null) {
       problems.set(
         "target_duration_sec",
-        "The slot reads as mm:ss, up to 360:00. Leave it empty if it is not timed.",
+        "The slot reads as mm:ss, up to 360:00 — 1.30 and 1,30 work too. Leave it empty if it is not timed.",
       );
     }
     setLocal(problems);
@@ -205,7 +205,7 @@ export function SetlistSettings({
 
           <DurationField
             label="Slot"
-            hint="mm:ss, up to 360:00"
+            hint="mm:ss — 1:30, 1.30 and 1,30 all work, up to 360:00"
             testId="setlist-settings-target-input"
             value={target}
             onChange={setTarget}

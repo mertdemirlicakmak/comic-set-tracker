@@ -96,6 +96,17 @@ SET archived_at = coalesce(archived_at, @archived_at::timestamptz)
 WHERE id = @id
 RETURNING *;
 
+-- name: ListBitsByIDs :many
+-- The bits a show's log names, for GetShow's performances (spec §6.5). Not
+-- ListBits with a filter: a logged bit may since have been archived or dropped
+-- from any list the screen holds, and the record still has to render its
+-- title. Archived bits are therefore included, exactly as ListExistingBitIDs
+-- includes them and for the same reason.
+--
+-- Ordered so a response is byte-stable across calls; the caller looks rows up
+-- by id, so the order itself carries no meaning.
+SELECT * FROM bits WHERE id = ANY(@bit_ids::uuid[]) ORDER BY id;
+
 -- name: ListExistingBitIDs :many
 -- Existence check for ReorderSetlist's item list. Resolving explicitly rather
 -- than leaning on setlist_items' FK is the only way to name the offending

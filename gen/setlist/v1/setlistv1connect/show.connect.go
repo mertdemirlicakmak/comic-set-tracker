@@ -50,6 +50,8 @@ const (
 	ShowServiceListShowsProcedure = "/setlist.v1.ShowService/ListShows"
 	// ShowServiceUpdateShowProcedure is the fully-qualified name of the ShowService's UpdateShow RPC.
 	ShowServiceUpdateShowProcedure = "/setlist.v1.ShowService/UpdateShow"
+	// ShowServiceDeleteShowProcedure is the fully-qualified name of the ShowService's DeleteShow RPC.
+	ShowServiceDeleteShowProcedure = "/setlist.v1.ShowService/DeleteShow"
 	// ShowServiceLogShowProcedure is the fully-qualified name of the ShowService's LogShow RPC.
 	ShowServiceLogShowProcedure = "/setlist.v1.ShowService/LogShow"
 )
@@ -65,6 +67,10 @@ type ShowServiceClient interface {
 	ListShows(context.Context, *connect.Request[v1.ListShowsRequest]) (*connect.Response[v1.ListShowsResponse], error)
 	// UpdateShow updates a show's details.
 	UpdateShow(context.Context, *connect.Request[v1.UpdateShowRequest]) (*connect.Response[v1.UpdateShowResponse], error)
+	// DeleteShow deletes a show that was never logged — a mistyped date, a
+	// booking that fell through. A logged show is the durable record and is
+	// refused with failed_precondition; correcting a logged night is v1.5.
+	DeleteShow(context.Context, *connect.Request[v1.DeleteShowRequest]) (*connect.Response[v1.DeleteShowResponse], error)
 	// LogShow atomically records what happened at a show (spec §6.5).
 	// Entries list performed bits only, in setlist order; setlist members
 	// absent from entries are recorded as cut, derived server-side.
@@ -111,6 +117,12 @@ func NewShowServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(showServiceMethods.ByName("UpdateShow")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteShow: connect.NewClient[v1.DeleteShowRequest, v1.DeleteShowResponse](
+			httpClient,
+			baseURL+ShowServiceDeleteShowProcedure,
+			connect.WithSchema(showServiceMethods.ByName("DeleteShow")),
+			connect.WithClientOptions(opts...),
+		),
 		logShow: connect.NewClient[v1.LogShowRequest, v1.LogShowResponse](
 			httpClient,
 			baseURL+ShowServiceLogShowProcedure,
@@ -126,6 +138,7 @@ type showServiceClient struct {
 	getShow    *connect.Client[v1.GetShowRequest, v1.GetShowResponse]
 	listShows  *connect.Client[v1.ListShowsRequest, v1.ListShowsResponse]
 	updateShow *connect.Client[v1.UpdateShowRequest, v1.UpdateShowResponse]
+	deleteShow *connect.Client[v1.DeleteShowRequest, v1.DeleteShowResponse]
 	logShow    *connect.Client[v1.LogShowRequest, v1.LogShowResponse]
 }
 
@@ -149,6 +162,11 @@ func (c *showServiceClient) UpdateShow(ctx context.Context, req *connect.Request
 	return c.updateShow.CallUnary(ctx, req)
 }
 
+// DeleteShow calls setlist.v1.ShowService.DeleteShow.
+func (c *showServiceClient) DeleteShow(ctx context.Context, req *connect.Request[v1.DeleteShowRequest]) (*connect.Response[v1.DeleteShowResponse], error) {
+	return c.deleteShow.CallUnary(ctx, req)
+}
+
 // LogShow calls setlist.v1.ShowService.LogShow.
 func (c *showServiceClient) LogShow(ctx context.Context, req *connect.Request[v1.LogShowRequest]) (*connect.Response[v1.LogShowResponse], error) {
 	return c.logShow.CallUnary(ctx, req)
@@ -165,6 +183,10 @@ type ShowServiceHandler interface {
 	ListShows(context.Context, *connect.Request[v1.ListShowsRequest]) (*connect.Response[v1.ListShowsResponse], error)
 	// UpdateShow updates a show's details.
 	UpdateShow(context.Context, *connect.Request[v1.UpdateShowRequest]) (*connect.Response[v1.UpdateShowResponse], error)
+	// DeleteShow deletes a show that was never logged — a mistyped date, a
+	// booking that fell through. A logged show is the durable record and is
+	// refused with failed_precondition; correcting a logged night is v1.5.
+	DeleteShow(context.Context, *connect.Request[v1.DeleteShowRequest]) (*connect.Response[v1.DeleteShowResponse], error)
 	// LogShow atomically records what happened at a show (spec §6.5).
 	// Entries list performed bits only, in setlist order; setlist members
 	// absent from entries are recorded as cut, derived server-side.
@@ -207,6 +229,12 @@ func NewShowServiceHandler(svc ShowServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(showServiceMethods.ByName("UpdateShow")),
 		connect.WithHandlerOptions(opts...),
 	)
+	showServiceDeleteShowHandler := connect.NewUnaryHandler(
+		ShowServiceDeleteShowProcedure,
+		svc.DeleteShow,
+		connect.WithSchema(showServiceMethods.ByName("DeleteShow")),
+		connect.WithHandlerOptions(opts...),
+	)
 	showServiceLogShowHandler := connect.NewUnaryHandler(
 		ShowServiceLogShowProcedure,
 		svc.LogShow,
@@ -223,6 +251,8 @@ func NewShowServiceHandler(svc ShowServiceHandler, opts ...connect.HandlerOption
 			showServiceListShowsHandler.ServeHTTP(w, r)
 		case ShowServiceUpdateShowProcedure:
 			showServiceUpdateShowHandler.ServeHTTP(w, r)
+		case ShowServiceDeleteShowProcedure:
+			showServiceDeleteShowHandler.ServeHTTP(w, r)
 		case ShowServiceLogShowProcedure:
 			showServiceLogShowHandler.ServeHTTP(w, r)
 		default:
@@ -248,6 +278,10 @@ func (UnimplementedShowServiceHandler) ListShows(context.Context, *connect.Reque
 
 func (UnimplementedShowServiceHandler) UpdateShow(context.Context, *connect.Request[v1.UpdateShowRequest]) (*connect.Response[v1.UpdateShowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("setlist.v1.ShowService.UpdateShow is not implemented"))
+}
+
+func (UnimplementedShowServiceHandler) DeleteShow(context.Context, *connect.Request[v1.DeleteShowRequest]) (*connect.Response[v1.DeleteShowResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("setlist.v1.ShowService.DeleteShow is not implemented"))
 }
 
 func (UnimplementedShowServiceHandler) LogShow(context.Context, *connect.Request[v1.LogShowRequest]) (*connect.Response[v1.LogShowResponse], error) {

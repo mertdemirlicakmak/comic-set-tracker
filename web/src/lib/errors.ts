@@ -61,6 +61,24 @@ export function fieldErrors(err: unknown): Map<string, string> {
 // the list behind it. An unknown tag comes back as "tag_ids[2]" (spec §6.2)
 // and there is no third chip to hang it on, so the picker as a whole says so.
 // Exact match first, so a plain "tag_ids" is never shadowed by an indexed one.
+// Drops one field's local complaint, for the case where the thing complained
+// about is fixed before the next submit. Local errors otherwise live until
+// then, which is right for a field whose value is the problem (a too-long
+// title still is one) and wrong for a control whose complaint is about a
+// half-finished action: "you left a word in the tag box", still on screen
+// under a box the user has just emptied, reads as a fault that will not clear.
+export function withoutField(
+  errors: Map<string, string>,
+  field: string,
+): Map<string, string> {
+  if (!errors.has(field)) {
+    return errors;
+  }
+  const next = new Map(errors);
+  next.delete(field);
+  return next;
+}
+
 export function fieldErrorFor(
   errors: Map<string, string>,
   field: string,

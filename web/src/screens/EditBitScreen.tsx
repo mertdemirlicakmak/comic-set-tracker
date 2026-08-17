@@ -10,10 +10,15 @@ import { TagPicker } from "../components/TagPicker";
 import { TextField } from "../components/TextField";
 import type { Bit } from "../gen/setlist/v1/bit_pb";
 import { BitStatus } from "../gen/setlist/v1/bit_pb";
-import { fieldErrorFor, fieldErrors, hasCode } from "../lib/errors";
+import {
+  fieldErrorFor,
+  fieldErrors,
+  hasCode,
+  withoutField,
+} from "../lib/errors";
 import { formatDuration, parseDuration } from "../lib/format";
 import { useBit, useUpdateBit } from "../lib/queries";
-import { LIMITS, overLimit } from "../lib/validate";
+import { LIMITS, overLimit, unaddedTag } from "../lib/validate";
 
 // Metadata only: the body belongs to a version and is written on the revise
 // screen. Splitting them is what keeps "I fixed a typo in the tag" out of the
@@ -72,6 +77,9 @@ function EditBitForm({ bit }: { bit: Bit }) {
     bit.status === BitStatus.UNSPECIFIED ? BitStatus.DRAFT : bit.status,
   );
   const [tagIds, setTagIds] = useState<string[]>(bit.tags.map((tag) => tag.id));
+  // Owned here, not by TagPicker, so the submit can refuse to drop a tag
+  // that was typed but never added — see TagPicker.
+  const [tagSearch, setTagSearch] = useState("");
   const [local, setLocal] = useState(new Map<string, string>());
 
   const serverErrors = fieldErrors(updateBit.error);
@@ -98,8 +106,11 @@ function EditBitForm({ bit }: { bit: Bit }) {
     if (seconds === null) {
       problems.set(
         "estimated_duration_sec",
-        "Runtime reads as mm:ss, up to 120:00. Leave it empty if it is not timed.",
+        "Runtime reads as mm:ss, up to 120:00 — 1.30 and 1,30 work too. Leave it empty if it is not timed.",
       );
+    }
+    if (tagSearch.trim() !== "") {
+      problems.set("tag_ids", unaddedTag(tagSearch));
     }
     setLocal(problems);
     if (problems.size > 0 || seconds === null) {
@@ -192,7 +203,18 @@ function EditBitForm({ bit }: { bit: Bit }) {
       </div>
 
       <div>
-        <TagPicker screen="bit-edit" value={tagIds} onChange={setTagIds} />
+        <TagPicker
+          screen="bit-edit"
+          value={tagIds}
+          onChange={setTagIds}
+          search={tagSearch}
+          onSearchChange={(next) => {
+            setTagSearch(next);
+            // The complaint under this control is about text left in the box.
+            // Touching the box answers it; the next submit re-decides.
+            setLocal((prev) => withoutField(prev, "tag_ids"));
+          }}
+        />
         <FieldError
           testId="bit-edit-tags-error"
           message={fieldErrorFor(errors, "tag_ids")}

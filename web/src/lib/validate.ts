@@ -39,3 +39,12 @@ export function codePoints(value: string): number {
 export function overLimit(value: string, max: number): boolean {
   return codePoints(value) > max;
 }
+
+// The complaint a bit form makes when the tag box still holds text at submit
+// time. Tags must pre-exist and are assigned by id (CLAUDE.md), so a word left
+// in the box is not a tag and never was — but it looks exactly like one, and
+// saving over it silently is what makes tagging feel broken. Both bit forms
+// say it identically, hence one sentence in one place.
+export function unaddedTag(text: string): string {
+  return `“${text.trim()}” is only typed, not added — tap it below to add it, or clear the box.`;
+}

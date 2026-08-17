@@ -295,6 +295,10 @@ func showToProto(row store.Show) (*setlistv1.Show, error) {
 		SlotDurationSec:    row.SlotDurationSec,
 		AudienceSizeBucket: audience,
 		Notes:              row.Notes,
+		// The key that wrote the log IS the logged flag: v1 allows one log per
+		// show and LogShow stamps the key in the same statement that attaches
+		// the setlist, so the column is set exactly when performances exist.
+		Logged: row.LogIdempotencyKey != nil,
 	}, nil
 }
 

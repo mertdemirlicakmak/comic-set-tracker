@@ -487,6 +487,18 @@ export function useUpdateShow(showId: string) {
   });
 }
 
+// Deleting a show is refused once it has been logged (show.proto), so the
+// screen only offers it while show.logged is false — this hook is the second
+// half of that rule, not the only one.
+export function useDeleteShow(showId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      showClient.deleteShow({ showId, idempotencyKey: newIdempotencyKey() }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.showsRoot }),
+  });
+}
+
 // Asks for the cap in one call: the show form's setlist picker and the shows
 // list's id→name lookup both want the whole vocabulary, not a feed. Shares
 // the ["setlists"] root so every setlist mutation sweeps it too.
