@@ -12,6 +12,7 @@ import (
 
 	testv1 "github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/test/v1"
 	"github.com/mertdemirlicakmak/comic-set-tracker/gen/setlist/test/v1/testv1connect"
+	"github.com/mertdemirlicakmak/comic-set-tracker/internal/store"
 )
 
 // gooseVersionTable is goose's bookkeeping table. Reset leaves it alone so
@@ -20,13 +21,15 @@ import (
 const gooseVersionTable = "goose_db_version"
 
 // testService implements setlist.test.v1.TestService (spec §9). It is
-// registered on the mux only when APP_ENV=test. Reset is real; Seed stays
-// unimplemented for now via the embedded generated handler.
+// registered on the mux only when APP_ENV=test. Reset lives here; Seed and
+// its fixtures live in seed.go. The embedded handler keeps any future RPC
+// answering Unimplemented instead of breaking the build.
 type testService struct {
 	testv1connect.UnimplementedTestServiceHandler
 
 	pool    *pgxpool.Pool
 	migrate func(ctx context.Context) error
+	store   *store.Store
 }
 
 // Reset truncates every application table and re-runs migrations, returning

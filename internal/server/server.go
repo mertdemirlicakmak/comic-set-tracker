@@ -56,8 +56,11 @@ func New(opts Options) http.Handler {
 		// means the route answers 503 (see exportHandler below).
 		exportSvc http.Handler
 	)
+	// Declared outside the if: TestService.Seed shares the store, and stays
+	// FailedPrecondition rather than panicking when there is no pool.
+	var st *store.Store
 	if opts.Pool != nil {
-		st := store.NewStore(opts.Pool)
+		st = store.NewStore(opts.Pool)
 		bitSvc, tagSvc = rpc.NewBitService(st), rpc.NewTagService(st)
 		setlistSvc = rpc.NewSetlistService(st)
 		venueSvc, showSvc = rpc.NewVenueService(st), rpc.NewShowService(st)
@@ -76,7 +79,7 @@ func New(opts Options) http.Handler {
 	// Test-only surface (spec §9): registered only when APP_ENV=test.
 	if opts.Config.AppEnv == config.EnvTest {
 		mux.Handle(testv1connect.NewTestServiceHandler(
-			&testService{pool: opts.Pool, migrate: opts.Migrate},
+			&testService{pool: opts.Pool, migrate: opts.Migrate, store: st},
 			interceptors,
 		))
 	}

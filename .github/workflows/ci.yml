@@ -149,18 +149,14 @@ jobs:
         with:
           context: .
           push: ${{ github.event_name == 'push' }}
-          # The deploy host is an Apple Silicon Mac mini, so the image has to
-          # be arm64 — the runner is amd64, and an image matching only the
-          # builder fails with `exec format error` on the host, or at best
-          # runs under Rosetta, burning CPU on a box meant to idle for weeks.
-          # The Dockerfile cross-compiles, so this costs a GOARCH switch and
-          # needs no QEMU.
-          #
-          # Single platform on purpose. Milestone 8's test repo will pull this
-          # tag on a standard amd64 runner and will need linux/amd64 added
-          # back here — a one-line change, deliberately not made until there
-          # is something that actually needs it.
-          platforms: linux/arm64
+          # arm64 because the deploy host is an Apple Silicon Mac mini —
+          # an image matching only the amd64 builder fails there with
+          # `exec format error`, or at best runs under Rosetta, burning CPU
+          # on a box meant to idle for weeks. amd64 because milestone 8's
+          # test repo pulls this tag on a standard amd64 runner. The
+          # Dockerfile cross-compiles both stages on $BUILDPLATFORM, so the
+          # pair costs a GOARCH switch each and needs no QEMU.
+          platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # The SPA build and `go mod download` are the slow layers and they
