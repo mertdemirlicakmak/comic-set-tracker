@@ -24,6 +24,11 @@ deploy/compose/backups/
 # deploy/compose/.env.example is the committed template.
 deploy/compose/.env
 
+# playwright-cli scratch: page snapshots, screenshots, traces, videos. The
+# `.playwright/` workspace dir is not ignored — a `cli.config.json` there is
+# worth committing if one is ever needed.
+.playwright-cli/
+
 # OS / editor noise
 .DS_Store
 

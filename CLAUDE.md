@@ -88,6 +88,19 @@ it; `deploy/README.md` covers the rest.
 The web eslint config exists for one job: enforcing the `data-testid`
 convention below. Do not grow it into a general style gate.
 
+`.claude/skills/playwright-cli` is a **copy**, not a checkout: it ships inside
+the `@playwright/cli` npm package and is written by `playwright-cli install
+--skills`, which also creates the `.playwright/` workspace dir. Never hand-edit
+it; when the CLI is upgraded, re-run
+
+```
+npm install -g @playwright/cli@latest && playwright-cli install --skills
+```
+
+so the committed skill still describes the installed binary. It drives a real
+browser for eyeballing the SPA — it is not a test framework and does not change
+"there are still no frontend tests".
+
 ## Rules that are not negotiable
 
 **Protos are the source of truth.** Never hand-edit anything under `gen/`.
