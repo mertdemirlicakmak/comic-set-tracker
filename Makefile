@@ -149,6 +149,19 @@ host-down:
 host-drill:
 	./deploy/compose/restore-drill.sh
 
+## dev-backup-now: dump the dev stack's db immediately (the stack serving the phone)
+dev-backup-now:
+	docker compose exec backup sh -euc '\
+	  stamp=$$(date -u +%Y%m%dT%H%M%SZ); \
+	  out="/backups/setlist-$$stamp.dump"; \
+	  pg_dump -h db -U setlist -d setlist -Fc -f "$$out"; \
+	  pg_restore --list "$$out" > /dev/null; \
+	  echo "wrote $$out ($$(wc -c < "$$out") bytes)"'
+
+## dev-drill: restore drill against the dev stack
+dev-drill:
+	COMPOSE_DIR=. ./deploy/compose/restore-drill.sh
+
 ## backup-pull: copy the dumps out of the cluster (DEST=... to choose where)
 backup-pull:
 	./deploy/backup-pull.sh

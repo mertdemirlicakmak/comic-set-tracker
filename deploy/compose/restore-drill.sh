@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
-# Restore drill for the compose deploy — decision 29's precondition.
+# Restore drill for a compose stack — decision 29's precondition.
 #
 # The Kubernetes version lives at deploy/restore-drill.sh; this is the same
-# idea against the compose stack. It restores the newest dump into a scratch
+# idea against a compose stack. It restores the newest dump into a scratch
 # database beside the live one and compares row counts table by table. It
 # never writes to the live database.
 #
 #   deploy/compose/restore-drill.sh                        # newest dump
 #   deploy/compose/restore-drill.sh setlist-2026....dump   # a specific one
 #
+# COMPOSE_DIR picks the stack: it defaults to this directory (the prod
+# stack), and `make dev-drill` sets it to the repo root, whose dev stack
+# carries the same backup sidecar. Both stacks, one script — the drill
+# checks a mechanism, and the mechanism is identical.
+#
 # Run it on nights when nothing is wrong — that is the only time you find out
 # it has quietly stopped working.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "${COMPOSE_DIR:-$(dirname "${BASH_SOURCE[0]}")}"
 
 # The body runs inside the backup container, which already has the dumps
 # mounted and the password in its environment — no secret and no dump travels

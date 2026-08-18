@@ -1,6 +1,12 @@
+# Development stack — and, for now, the deployment: the Mac mini's
+# `tailscale serve` proxies the tailnet to the web container's Vite, so this
+# stack is what the phone runs (STATE, 2026-08-18). That is why the services
+# restart on boot and why a backup sidecar shadows the prod one: the dev db
+# holds the real material.
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: setlist
       POSTGRES_PASSWORD: setlist
@@ -18,6 +24,7 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -31,6 +38,7 @@ services:
 
   web:
     image: node:22
+    restart: unless-stopped
     working_dir: /app
     volumes:
       - ./web:/app
@@ -45,6 +53,45 @@ services:
       VITE_API_URL: http://api:8080
     ports:
       - "5173:5173"
+
+  # Same loop as deploy/compose's backup service — dump at 03:00, refuse a
+  # dump whose table of contents cannot be read, prune last. Duplicated on
+  # purpose: the prod file must keep working if this stack is ever deleted.
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: setlist
+    volumes:
+      # A host directory so Time Machine / an external disk / rclone can be
+      # pointed straight at the dumps. Ignored by git.
+      - ./backups:/backups
+    command:
+      - sh
+      - -euc
+      - |
+        while :; do
+          now=$$(date +%s)
+          next=$$(date -d 'today 03:00' +%s)
+          [ "$$next" -le "$$now" ] && next=$$(date -d 'tomorrow 03:00' +%s)
+          sleep $$((next - now))
+
+          stamp=$$(date -u +%Y%m%dT%H%M%SZ)
+          out="/backups/setlist-$${stamp}.dump"
+          if pg_dump -h db -U setlist -d setlist -Fc -f "$$out"; then
+            if pg_restore --list "$$out" > /dev/null; then
+              echo "$$(date -u +%FT%TZ) wrote $$out ($$(wc -c < "$$out") bytes)"
+              find /backups -name 'setlist-*.dump' -mtime +14 -delete
+            else
+              echo "$$(date -u +%FT%TZ) CORRUPT dump, keeping it for inspection: $$out"
+            fi
+          else
+            echo "$$(date -u +%FT%TZ) pg_dump FAILED"
+          fi
+        done
 
 volumes:
   db-data:

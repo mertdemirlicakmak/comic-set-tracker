@@ -24,6 +24,9 @@ deploy/compose/backups/
 # deploy/compose/.env.example is the committed template.
 deploy/compose/.env
 
+# The dev stack's backup sidecar writes its dumps here (docker-compose.yml).
+/backups/
+
 # playwright-cli scratch: page snapshots, screenshots, traces, videos. The
 # `.playwright/` workspace dir is not ignored — a `cli.config.json` there is
 # worth committing if one is ever needed.

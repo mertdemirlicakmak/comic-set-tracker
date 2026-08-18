@@ -72,6 +72,8 @@ make backup-pull   # copy the dumps out of the cluster (DEST=... to choose where
 make host-up       # production compose stack on the always-on host
 make host-down     # stop it; the volumes survive
 make host-drill    # restore drill against the compose stack
+make dev-backup-now# dump the dev stack's db immediately (it serves the phone)
+make dev-drill     # restore drill against the dev stack
 ```
 
 Two deploy shapes, on purpose. `deploy/base` + `deploy/minikube` are the
