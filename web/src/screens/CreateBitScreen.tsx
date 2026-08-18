@@ -1,13 +1,19 @@
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { DurationField } from "../components/DurationField";
 import { ErrorNote } from "../components/ErrorNote";
 import { FieldError } from "../components/FieldError";
 import { TagPicker } from "../components/TagPicker";
 import { TextField } from "../components/TextField";
+import {
+  clearNewBitDraft,
+  isEmptyNewBitDraft,
+  loadNewBitDraft,
+  saveNewBitDraft,
+} from "../lib/drafts";
 import { fieldErrorFor, fieldErrors, withoutField } from "../lib/errors";
-import { parseDuration } from "../lib/format";
+import { parseDuration, speechMeter } from "../lib/format";
 import { useCreateBit } from "../lib/queries";
 import { LIMITS, overLimit, unaddedTag } from "../lib/validate";
 
@@ -19,15 +25,19 @@ export function CreateBitScreen() {
   const navigate = useNavigate();
   const createBit = useCreateBit();
 
-  const [title, setTitle] = useState("");
-  const [premise, setPremise] = useState("");
-  const [duration, setDuration] = useState("");
-  const [body, setBody] = useState("");
-  const [tagIds, setTagIds] = useState<string[]>([]);
+  // Whatever the live save last wrote, read once on mount. A refresh mid-
+  // thought lands back here with the words intact.
+  const [initial] = useState(loadNewBitDraft);
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [premise, setPremise] = useState(initial?.premise ?? "");
+  const [duration, setDuration] = useState(initial?.duration ?? "");
+  const [body, setBody] = useState(initial?.body ?? "");
+  const [tagIds, setTagIds] = useState<string[]>(initial?.tagIds ?? []);
   // The tag box's text lives here so the submit can refuse to leave it behind
   // (see TagPicker) — a typed-but-unadded tag is work, and dropping it was
   // indistinguishable from tagging being broken.
-  const [tagSearch, setTagSearch] = useState("");
+  const [tagSearch, setTagSearch] = useState(initial?.tagSearch ?? "");
+  const [restored, setRestored] = useState(initial !== null);
   const [local, setLocal] = useState(new Map<string, string>());
 
   // Keyed by the proto field path both sides speak, so a local complaint and
@@ -36,6 +46,31 @@ export function CreateBitScreen() {
   // server error can never be stale.
   const serverErrors = fieldErrors(createBit.error);
   const errors = new Map([...serverErrors, ...local]);
+
+  // Live save: every change is mirrored to localStorage, cleared only by a
+  // successful create or an explicit discard. Backing every field out by
+  // hand counts as a discard too.
+  useEffect(() => {
+    const draft = { title, premise, duration, body, tagIds, tagSearch };
+    if (isEmptyNewBitDraft(draft)) {
+      clearNewBitDraft();
+    } else {
+      saveNewBitDraft(draft);
+    }
+  }, [title, premise, duration, body, tagIds, tagSearch]);
+
+  function discardDraft() {
+    setTitle("");
+    setPremise("");
+    setDuration("");
+    setBody("");
+    setTagIds([]);
+    setTagSearch("");
+    setLocal(new Map());
+    createBit.reset();
+    clearNewBitDraft();
+    setRestored(false);
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,6 +116,7 @@ export function CreateBitScreen() {
       },
       {
         onSuccess: (response) => {
+          clearNewBitDraft();
           if (response.bit !== undefined) {
             navigate(`/bits/${response.bit.id}`, { replace: true });
           }
@@ -96,6 +132,20 @@ export function CreateBitScreen() {
       className="max-w-3xl space-y-5"
     >
       <h1 className="text-lg font-semibold text-fog-100">New bit</h1>
+
+      {restored && (
+        <p className="font-mono text-[11px] text-fog-400">
+          Unsaved draft restored.{" "}
+          <button
+            data-testid="bit-new-draft-discard-button"
+            type="button"
+            onClick={discardDraft}
+            className="uppercase tracking-wider text-tungsten-300 transition-colors hover:text-tungsten-400"
+          >
+            Discard it
+          </button>
+        </p>
+      )}
 
       <TextField
         label="Title"
@@ -133,6 +183,7 @@ export function CreateBitScreen() {
         multiline
         rows={16}
         error={errors.get("body")}
+        meter={speechMeter(body) ?? undefined}
       />
 
       <div>

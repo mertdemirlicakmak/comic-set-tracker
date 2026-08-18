@@ -35,10 +35,22 @@ that is code rather than field work.
 
 ## Mid-flight
 
-**Four bugs from the first week of phone use are fixed and unreleased** —
-duration entry, tag loss, no `DeleteShow`, and a log nothing could read back
-(spec §13, decisions 49–52). No migration; the deployed instance needs a
-rebuilt image and nothing else. Milestone 4 should re-run against them.
+**The phone is served by the DEV stack on this host (the Mac mini), live.**
+Observed 2026-08-18: `tailscale serve` on cans-mac-mini proxies to
+127.0.0.1:5173 — the root compose file's Vite container, which serves the
+working tree (uncommitted code included) and writes into the dev compose db.
+So the four week-one fixes (49–52), the live save (decision 8) and the word
+meter (decision 9) are all already in the phone's hands. `deploy/compose` is
+not what is serving — the owner is happy with this arrangement for now
+(2026-08-18), so the dev stack on the mini IS the deployment until that
+changes.
+
+Decision 51 took two rounds of phone feedback on 2026-08-18: its promised
+half-typed echo was never implemented (the field went straight to the alarm
+hint, which read as "runtime still cannot be typed"), and demanding a second
+seconds digit was itself wrong — `1,5` now reads as 1:50, no trailing zero
+owed. Echo in, spec's 51 amended, alarm only when no digit can rescue the
+text.
 
 Deployed and running on minikube: app + Postgres + backup CronJob in the
 `setlist` namespace, hardened (non-root, read-only rootfs, caps dropped —
@@ -47,14 +59,12 @@ verified the PDF export still works under it). Reachable via
 
 ## Known broken / deferred
 
-- **The real material is not where this file said it was.** As of 2026-08-17
-  the local compose database holds 4 bits (the Turkish ones written on the
-  phone), one venue list, one setlist named `Set`, and one logged show — not
-  the 19 real bits and the three named sets (`fade 15`, `Açılış Seti —
-  Kadıköy`, `Saturday headline`). Either those moved to the Mac mini or they
-  went with a recreated volume. Find out which **before** trusting any dump,
-  and note that nothing backs up whichever copy is the real one. This still
-  blocks milestone 4.
+- **Material question closed by the owner (2026-08-18): there are no DB
+  issues.** The phone writes into this machine's dev compose db (`db-data`
+  volume) via the serve chain above, and that copy is the real one. What
+  remains true: **nothing backs it up** — the nightly dump machinery targets
+  the k8s and `deploy/compose` stacks, not the dev stack that is actually
+  live. Milestone 4 is no longer blocked.
 - iOS Safari renders the exported PDF instead of saving it (confirmed on a
   handset). `saveBlob`'s `blob:` URL carries no headers, so the server's
   `Content-Disposition: attachment` never arrives and only `download` is left,
@@ -63,8 +73,9 @@ verified the PDF export still works under it). Reachable via
   a signed URL or `navigator.share`, both v1.5.
 - Inline field errors are bare `<p>`s with no testid, in four components.
   Decide at milestone 8 whether the convention covers non-interactive text.
-- The builder's save state is per-tab; same for the log queue (localStorage,
-  no cross-tab listener). Fine for one user, known lie if that changes.
+- The builder's save state is per-tab; same for the log queue and the bit
+  forms' live-save drafts (localStorage, no cross-tab listener). Fine for one
+  user, known lie if that changes.
 - Bit status is still only settable from the edit screen, so every bit created
   on the phone reads "draft" in the library. That is spec §4.1 working as
   written (create captures, it does not classify) — but a week of use says the
@@ -99,6 +110,18 @@ _Settled ones get promoted into `setlist-spec.md` §13; these are provisional._
    external disk via `DEST=` is the agreed fallback, rclone to a free cloud
    drive the upgrade. Decision 29's *drill* is satisfied; its *off-box* clause
    is half satisfied.
+8. Live save on the two writing forms (bit-new, bit-revise): every change
+   mirrors to localStorage (`web/src/lib/drafts.ts`), restored on mount with
+   a discard affordance, cleared by a successful submit. Local on purpose —
+   not server autosave (a half-written bit fails validation, keystrokes are
+   not versions, and a show is where the network is worst) and not §5's
+   offline sync. A revise draft is keyed to its base version and dropped when
+   the base moves on. Born from losing a bit written at a show (2026-08-17).
+9. The body fields carry a word count and a spoken-time estimate at 75 words
+   a minute (the owner's measured pace, a constant in `format.ts`), rounded
+   to a quarter minute. Display-only editor chrome beside the character
+   counter — never stored, never sent, so not §5's out-of-scope derived
+   metrics.
 
 _Promoted to spec §13 this milestone: the LogShow key fallback, the retry
 queue's terminal/weather split, the outcome palette rule, and single-replica

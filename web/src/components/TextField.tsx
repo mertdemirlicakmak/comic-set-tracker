@@ -12,6 +12,9 @@ interface TextFieldProps {
   multiline?: boolean;
   rows?: number;
   error?: string;
+  // Extra reading on the counter row — the body fields put the word count
+  // and spoken-time estimate here (format.speechMeter). Display only.
+  meter?: string;
 }
 
 // text-base below `sm`, not text-sm: iOS Safari zooms the whole page when a
@@ -32,6 +35,7 @@ export function TextField({
   multiline = false,
   rows = 12,
   error,
+  meter,
 }: TextFieldProps) {
   const used = codePoints(value);
   const over = used > max;
@@ -53,6 +57,7 @@ export function TextField({
             over ? "text-alarm-400" : "text-fog-400/70"
           }`}
         >
+          {meter !== undefined && `${meter} · `}
           {used}/{max}
         </span>
       </div>

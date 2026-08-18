@@ -1,13 +1,18 @@
 import { Code } from "@connectrpc/connect";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorNote } from "../components/ErrorNote";
 import { TextField } from "../components/TextField";
 import type { Bit, BitVersion } from "../gen/setlist/v1/bit_pb";
+import {
+  clearReviseDraft,
+  loadReviseDraft,
+  saveReviseDraft,
+} from "../lib/drafts";
 import { fieldErrors, hasCode } from "../lib/errors";
-import { formatWhen } from "../lib/format";
+import { formatWhen, speechMeter } from "../lib/format";
 import { useBit, useCreateBitVersion } from "../lib/queries";
 import { LIMITS, overLimit } from "../lib/validate";
 
@@ -58,13 +63,44 @@ function NewVersionForm({
   const navigate = useNavigate();
   const createVersion = useCreateBitVersion(bit.id);
 
-  const [body, setBody] = useState(currentVersion.body);
-  const [note, setNote] = useState("");
+  // Whatever the live save last wrote — but only a draft based on THIS
+  // version. loadReviseDraft drops one whose base has moved on rather than
+  // silently restoring an edit of an older body.
+  const [initial] = useState(() =>
+    loadReviseDraft(bit.id, currentVersion.versionNumber),
+  );
+  const [body, setBody] = useState(initial?.body ?? currentVersion.body);
+  const [note, setNote] = useState(initial?.note ?? "");
+  const [restored, setRestored] = useState(initial !== null);
   const [local, setLocal] = useState(new Map<string, string>());
 
   const serverErrors = fieldErrors(createVersion.error);
   const errors = new Map([...serverErrors, ...local]);
   const unchanged = body === currentVersion.body;
+
+  // Live save, keyed by bit and base version. An edit backed out to exactly
+  // the current body is no draft at all — the same judgement `unchanged`
+  // makes about the submit button.
+  useEffect(() => {
+    if (unchanged && note === "") {
+      clearReviseDraft(bit.id);
+    } else {
+      saveReviseDraft(bit.id, {
+        fromVersion: currentVersion.versionNumber,
+        body,
+        note,
+      });
+    }
+  }, [body, note, unchanged, bit.id, currentVersion.versionNumber]);
+
+  function discardDraft() {
+    setBody(currentVersion.body);
+    setNote("");
+    setLocal(new Map());
+    createVersion.reset();
+    clearReviseDraft(bit.id);
+    setRestored(false);
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -84,7 +120,12 @@ function NewVersionForm({
 
     createVersion.mutate(
       { body, note: note.trim() },
-      { onSuccess: () => void navigate(`/bits/${bit.id}`) },
+      {
+        onSuccess: () => {
+          clearReviseDraft(bit.id);
+          void navigate(`/bits/${bit.id}`);
+        },
+      },
     );
   }
 
@@ -101,6 +142,20 @@ function NewVersionForm({
           {formatWhen(currentVersion.createdAt)}. Nothing is overwritten —
           v{currentVersion.versionNumber} stays where it is.
         </p>
+        {restored && (
+          <p className="mt-1 font-mono text-[11px] text-fog-400">
+            Unsaved draft restored — the box shows your edit, not v
+            {currentVersion.versionNumber}.{" "}
+            <button
+              data-testid="bit-revise-draft-discard-button"
+              type="button"
+              onClick={discardDraft}
+              className="uppercase tracking-wider text-tungsten-300 transition-colors hover:text-tungsten-400"
+            >
+              Discard it
+            </button>
+          </p>
+        )}
       </div>
 
       <TextField
@@ -112,6 +167,7 @@ function NewVersionForm({
         multiline
         rows={20}
         error={errors.get("body")}
+        meter={speechMeter(body) ?? undefined}
       />
 
       <TextField

@@ -10,10 +10,12 @@ import { LIMITS } from "./validate";
 // numeric/decimal puts a digits-only pad on screen with at most a decimal key
 // — a comma in tr-TR, a full stop in en-US — and a runtime that can only be
 // typed on a laptop is a runtime nobody enters. So "1.30" and "1,30" mean what
-// "1:30" means. They are NOT decimal fractions: "1.5" is not 90 seconds, it is
-// a half-typed "1:5_" and stays invalid until the second digit lands, which is
-// what DurationField's live echo shows while you type.
-const DURATION = /^(\d{1,3})(?:[:.,]([0-5]\d))?$/;
+// "1:30" means. They are NOT decimal fractions, and a lone digit after the
+// separator is the TENS of seconds: "1,5" is 1:50, not 90 seconds, and no
+// trailing zero is owed (owner's call, 2026-08-18 — the field demanding
+// "1,50" read as the bug still being there). The live echo reads it back
+// while you type.
+const DURATION = /^(\d{1,3})(?:[:.,]([0-5])(\d)?)?$/;
 
 // Returns whole seconds, or null when the text is not a duration this app
 // would accept — including over the proto's cap, so the form can say so
@@ -34,7 +36,10 @@ export function parseDuration(
   }
 
   const minutes = Number(match[1]);
-  const seconds = match[2] === undefined ? 0 : Number(match[2]);
+  const seconds =
+    match[2] === undefined
+      ? 0
+      : Number(match[2]) * 10 + (match[3] === undefined ? 0 : Number(match[3]));
   const total = minutes * 60 + seconds;
   return total > maxSec ? null : total;
 }
@@ -45,6 +50,46 @@ export function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
   return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+// "1," is a runtime mid-thought: the separator is typed, the seconds are
+// not. This returns the shape the digits will land in — "1:__" — or null
+// when no digit could finish the text (minutes already past the cap).
+// Decision 51 promises this echo; without it the field turns red the moment
+// the separator lands, which on a phone reads as "runtime still cannot be
+// typed" (it did, for a week). One digit onward is no longer pending —
+// "1,5" already parses as 1:50.
+export function durationInProgress(
+  input: string,
+  maxSec: number = LIMITS.durationMaxSec,
+): string | null {
+  const match = /^(\d{1,3})[:.,]$/.exec(input.trim());
+  if (match === null) {
+    return null;
+  }
+  const minutes = Number(match[1]);
+  if (minutes * 60 > maxSec) {
+    return null;
+  }
+  return `${String(minutes)}:__`;
+}
+
+// A minute of stage time is about 75 words of body text — the owner's
+// measured pace, not a universal constant. Display-only editor chrome, the
+// same class as the character counter: never stored, never sent, so it is
+// not §5's out-of-scope derived metrics.
+const WORDS_PER_MINUTE = 75;
+
+// "132 words · ~1:45" for the body's counter row, or null for an empty box.
+// The estimate rounds to a quarter-minute grid: 75 words a minute is a gait,
+// not a metronome, and "~1:42" would claim a precision the input lacks.
+export function speechMeter(text: string): string | null {
+  const words = text.split(/\s+/).filter((w) => w !== "").length;
+  if (words === 0) {
+    return null;
+  }
+  const seconds = Math.max(15, Math.round((words * 60) / WORDS_PER_MINUTE / 15) * 15);
+  return `${String(words)} words · ~${formatDuration(seconds)}`;
 }
 
 // Day and month for anything this year, plus the year when it is not — a

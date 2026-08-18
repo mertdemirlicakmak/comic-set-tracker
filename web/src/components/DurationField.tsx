@@ -1,4 +1,8 @@
-import { formatDuration, parseDuration } from "../lib/format";
+import {
+  durationInProgress,
+  formatDuration,
+  parseDuration,
+} from "../lib/format";
 import { LIMITS } from "../lib/validate";
 
 interface DurationFieldProps {
@@ -29,7 +33,10 @@ export function DurationField({
   maxSec = LIMITS.durationMaxSec,
 }: DurationFieldProps) {
   const parsed = parseDuration(value, maxSec);
-  const bad = parsed === null;
+  // Half-typed is not wrong: "1," echoes as 1:__ (decision 51) and keeps a
+  // calm border — the alarm state is for text no further digit can save.
+  const pending = parsed === null ? durationInProgress(value, maxSec) : null;
+  const bad = parsed === null && pending === null;
   const border = bad
     ? "border-alarm-400/60 focus:border-alarm-400"
     : "border-ink-700 focus:border-tungsten-500";
@@ -60,7 +67,7 @@ export function DurationField({
           className={`w-24 rounded-md border bg-ink-900 px-3 py-2 text-center font-mono text-base tabular-nums text-fog-100 placeholder:text-fog-400/50 focus:outline-none sm:text-sm ${border}`}
         />
         <p className="font-mono text-[11px] text-fog-400">
-          {bad ? hint : echo(parsed)}
+          {parsed !== null ? echo(parsed) : (pending ?? hint)}
         </p>
       </div>
 

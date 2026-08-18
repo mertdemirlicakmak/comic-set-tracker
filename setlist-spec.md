@@ -1000,8 +1000,10 @@ Overrule any of these:
     screen, so on a handset a runtime could not be typed at all — which is why
     every bit written on the phone in week one has a runtime of zero. The
     field is `inputMode="decimal"` and `1.30`, `1,30` and `1:30` all read as
-    1:30. They are separators, not decimal fractions: `1.5` is a half-typed
-    `1:5_`, and the field's live echo says so while you type.
+    1:30. They are separators, not decimal fractions, and a lone digit after
+    one is the tens of seconds: `1,5` reads as 1:50 with no trailing zero
+    owed. Only a bare separator (`1,`) is half-typed, and the field's live
+    echo (`1:__`) says so while you type.
 52. **A bit form refuses to submit while text sits unadded in the tag box.**
     Tags are assigned by id and must pre-exist (§6.2), so a typed word is not
     a tag — but it looks exactly like one, and saving over it silently is
